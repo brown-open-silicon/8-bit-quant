@@ -88,7 +88,7 @@ def sites():
     add("array checksum", "u_core.u_abft.wsum", 6, N)
     add("array checksum", "u_core.u_abft.prod", 16, N)
     add("array checksum", "u_core.u_abft.exp_sr", 16, LAT)
-    for name, w in [("v1", 1), ("perr", 1)]:
+    for name, w in [("v1", 1), ("perr", 1), ("wl_q", 1), ("wr_q", 4), ("wd_q", 32)]:
         add("array checksum", f"u_core.u_abft.{name}", w)
     add("accumulator", "u_core.u_acc.mem", 32, 16 * N)   # [DEPTH][N], flattened by the simulator
     add("accumulator", "u_core.u_acc.par", N, 16)

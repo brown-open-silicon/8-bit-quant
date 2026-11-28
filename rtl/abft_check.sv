@@ -40,13 +40,27 @@ module abft_check #(
     input  logic [ACC_W*N-1:0]   x_vec,        // array result, sign-extended to ACC_W
     output logic                 perr          // pulse: checksum mismatch
 );
-    // ---- row sums, written alongside the PE weights (11 counts as 0, like the PE)
+    // ---- row sums. The weight row is registered first and summed the next cycle: in
+    // tile-stream mode w_data comes straight out of the SRAM, and SRAM read + adder in
+    // one cycle failed the slow corner (r10). A row sum being written this cycle is
+    // forwarded to the products, so an input right after the last row still checks.
+    // (11 counts as 0, like the PE.)
+    logic                 wl_q;
+    logic [$clog2(N)-1:0] wr_q;
+    logic [2*N-1:0]       wd_q;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin wl_q <= 1'b0; wr_q <= '0; wd_q <= '0; end
+        else begin
+            wl_q <= w_load;
+            if (w_load) begin wr_q <= w_row; wd_q <= w_data; end
+        end
+    end
     logic signed [SW-1:0] wsum [N];
     logic signed [SW-1:0] wsum_d;
     always_comb begin
         wsum_d = '0;
         for (int n = 0; n < N; n++)
-            case (w_data[2*n +: 2])
+            case (wd_q[2*n +: 2])
                 2'b01:   wsum_d = wsum_d + SW'(1);
                 2'b10:   wsum_d = wsum_d - SW'(1);
                 default: ;
@@ -54,7 +68,7 @@ module abft_check #(
     end
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) for (int k = 0; k < N; k++) wsum[k] <= '0;
-        else if (w_load) wsum[w_row] <= wsum_d;
+        else if (wl_q) wsum[wr_q] <= wsum_d;
     end
 
     // ---- t+1: products
@@ -68,7 +82,8 @@ module abft_check #(
             v1 <= in_valid;
             if (in_valid)
                 for (int k = 0; k < N; k++)
-                    prod[k] <= PSUM_W'($signed(a_vec[8*k +: 8]) * wsum[k]);
+                    prod[k] <= PSUM_W'($signed(a_vec[8*k +: 8]) *
+                                       ((wl_q && wr_q == k) ? wsum_d : wsum[k]));   // forward a row written this cycle
         end
     end
 
