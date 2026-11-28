@@ -80,6 +80,9 @@ def sites():
         add("PE pipeline", f"u_core.u_array.g_skew[{k}].g_delay.sr", 8, k)
     for n in range(N - 1):
         add("PE pipeline", f"u_core.u_array.g_deskew[{n}].g_delay.sr", 16, N - 1 - n)
+    for k in range(N):
+        add("array checksum", f"u_core.u_array.g_apar[{k}].ph", N + k)
+    add("array checksum", "u_core.u_array.a_perr", 1)
     add("PE pipeline", "u_core.u_array.vsr", LAT)            # unused since the TMR tag valid replaced it
     add("bus/ctrl", "u_core.u_array.err", 1)
     add("array checksum", "u_core.u_abft.wsum", 6, N)

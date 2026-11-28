@@ -11,7 +11,8 @@
                      next K-tile adds to it and when the row is read out.
 5. arr_checksum:     the array checksum (abft_check) stays quiet on random and
                      extreme data, and catches a flipped partial sum, deskew
-                     register and PE weight.
+                     register and PE weight; activation parity catches a flipped
+                     activation the checksum can't see.
 """
 import json
 import random
@@ -343,3 +344,13 @@ async def arr_checksum(dut):
     w.value = 0b01 if int(w.value) == 0b00 else 0b00
     await stream_tile(dut, rand_a, addrs, first=True)
     assert seen, "flipped PE weight not caught"
+
+    # an activation flips on its way across with all-zero weights: the checksum can't
+    # see it (nothing changes in the sums), the activation parity chain must
+    seen.clear()
+    zero_w = [[0b00] * N for _ in range(N)]
+    await load_weights(dut, zero_w)
+    cocotb.start_soon(strike(10, ["u_array", "g_row", 4, "g_col", 6, "pe", "a_out"], 2))
+    await stream_tile(dut, rand_a, addrs, first=True)
+    await FallingEdge(dut.clk)
+    assert seen, "flipped activation (zero weights) not caught"

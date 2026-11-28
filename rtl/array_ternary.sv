@@ -36,7 +36,8 @@ module array_ternary #(
     output logic [PSUM_W*N-1:0]        c_vec,     // c[n] = c_vec[PSUM_W*n +: PSUM_W], signed
     // radiation / bit-flip monitor
     input  logic                       err_clear,
-    output logic                       err        // sticky: some stored weight read as 11
+    output logic                       err,       // sticky: some stored weight read as 11
+    output logic                       a_perr     // pulse: an activation changed on its way across
 );
     localparam int LAT = 2 * N - 1;
 
@@ -103,6 +104,29 @@ module array_ternary #(
             end
         end
     endgenerate
+
+    // ---- activation parity: a 1-bit chain beside each row's activation path (skew
+    // delay, then one register per PE), checked where the activation leaves the east
+    // edge. The array checksum misses an activation flip when the weights after it sum
+    // to zero; this catches any single flip in those registers. (A flip in the parity
+    // chain itself is a false alarm.)
+    logic [N-1:0] row_bad;
+    genvar kp;
+    generate
+        for (kp = 0; kp < N; kp++) begin : g_apar
+            localparam int L = N + kp;            // row kp's skew (kp), then one per PE
+            logic [L-1:0] ph;
+            always_ff @(posedge clk or negedge rst_n) begin
+                if (!rst_n) ph <= '0;
+                else        ph <= {ph[L-2:0], ^a_vec[8*kp +: 8]};
+            end
+            assign row_bad[kp] = (^a_h[kp][N]) != ph[L-1];
+        end
+    endgenerate
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) a_perr <= 1'b0;
+        else        a_perr <= |row_bad;
+    end
 
     // ---- valid pipeline (matches the data latency)
     logic [LAT-1:0] vsr;

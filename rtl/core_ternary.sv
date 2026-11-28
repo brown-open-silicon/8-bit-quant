@@ -64,6 +64,7 @@ module core_ternary #(
 );
     logic                  arr_valid;
     logic [PSUM_W*N-1:0]   arr_c;
+    logic                  arr_aperr, abft_perr;
 
     array_ternary #(.N(N), .PSUM_W(PSUM_W)) u_array (
         .clk, .rst_n,
@@ -72,7 +73,8 @@ module core_ternary #(
         .out_valid (arr_valid),
         .c_vec     (arr_c),
         .err_clear,
-        .err
+        .err,
+        .a_perr (arr_aperr)
     );
 
     // tag delay line: {valid, first, addr} travels with the data.
@@ -126,8 +128,10 @@ module core_ternary #(
         .in_valid, .a_vec,
         .chk_valid (acc_xv),          // compared on the accumulator's input register,
         .x_vec     (acc_xvec),        // so a flip there is covered too
-        .perr      (arr_perr)
+        .perr      (abft_perr)
     );
+
+    assign arr_perr = abft_perr | arr_aperr;   // checksum or activation parity
 
     postproc #(.N(N), .ACC_W(ACC_W), .B_W(B_W)) u_pp (
         .clk, .rst_n,
