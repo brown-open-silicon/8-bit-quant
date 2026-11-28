@@ -35,8 +35,17 @@ What that means for the design:
   - Parity-protected storage (weight SRAM, BIAS, accumulator) is fixed by rewriting it, which firmware does
     every layer.
   - A periodic weight reload is the cheap form of scrubbing.
-- **Multi-bit upsets in the SRAM** could defeat byte parity if the bits of a byte sit next to each other in the
-  array. *Unverified:* whether the OpenRAM macro interleaves bits of a word.
+- **Multi-bit upsets in the SRAM** could defeat byte parity if two bits of one byte sit next to each other in
+  the array. Checked in the macro's own netlist (`sky130_sram_1kbyte_1rw1r_32x256_8.spice` in the PDK):
+  - It stores 2 words per physical row (`words_per_row: 2`, 64 columns). Column 2i holds bit i of one word and
+    column 2i+1 bit i of the other (`column_mux_array`: `XXMUX0 bl_0 → bl_out_0 sel_0`,
+    `XXMUX1 bl_1 → bl_out_0 sel_1`).
+  - So side-by-side cells always belong to different words. A two-cell upset along a row, or any upset across
+    rows (different rows are different addresses), leaves one flipped bit per word, and byte parity catches it.
+  - **Gap:** an upset three or more cells wide along a row flips bits i and i+1 of the same word. Inside one
+    byte that's two flips, which parity misses. This assumes the layout keeps netlist column order, which is
+    how OpenRAM places the columns.
+  - Our parity bits are in flip-flops, not in the SRAM, so they're never hit by the same particle as the data.
 - **Latch-up is an open question,** not a known problem: there's no SKY130 latch-up data at all. A flight unit
   needs a current-limited, power-cycling supply on the board and its own heavy-ion latch-up test.
 
