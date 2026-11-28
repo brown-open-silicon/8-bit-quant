@@ -50,10 +50,13 @@ The full model costs about 0.9% more cycles per image.
 | r5 | BIAS write pipelined, postproc stage 3 (PR #12) | +6.51 | −9.56 | −11.23 | −7.74 | 243 |
 | r6 | 3-cycle register reads, one-hot BIAS enables, postproc lane-select stage, **post-GRT timing repair** | +9.30 | −0.80 | −1.82 | **+0.27** | 12 |
 | r7 | result latch decoupled from bus decode, plus all radiation hardware | +8.67 (post-GRT) | — | — | — | detailed routing ran out of memory |
-| r8 | + handshake TMR, address parity. Core utilization 45% → 40%, 2 router threads | running | | | | |
+| r8 | + handshake TMR, address parity. Core utilization 45% → 40%, 2 router threads | +9.16 | −1.80 | −2.30 | −1.28 | 48 |
+| r9 | voted PP_CFG registered before postproc, array checksum (`abft_check`) | next | | | | |
 
 - **The r6 jump** came mostly from timing repair after global routing. Before it, the tool only repaired with pre-route wire estimates, then added about 19k hold buffers that made the slow paths worse.
 - **r7 never finished.** Cell area grew 13% (1.23 → 1.39 mm^2) with the radiation hardware, and wire length grew 18%. After 83 minutes the router was still at 123 DRC violations, and it was killed at 7.2 GB (Docker's limit is 7.75 GB). r8 gives it more room and uses fewer threads.
+- **r8 routed** (21 DRC violations left after routing, not yet cleaned). All 48 failing endpoints are one path: a PP_CFG TMR copy → voter → postproc multiplier. r9 registers the voted value first. The flow then stopped at a LibreLane antenna-property check step (a Python `StopIteration` in the tool), after sign-off timing.
+- **Slew:** about 16–20k max-slew violations at ss in both r6 and r8. Not yet looked at.
 - **r6's only remaining failing path** was `adr_q` → `wide_res` load enable, which r7 fixes.
 - **Hold violations** of −0.1 to −0.35 ns remain on the bus input pins at ss. They come from the tool's default 5 ns input delay, so check them against Caravel's real wrapper timing.
 

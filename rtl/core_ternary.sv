@@ -59,7 +59,8 @@ module core_ternary #(
     output logic                  err,        // bit-flipped weight seen (code 11)
     output logic                  ovf,        // accumulator overflow
     output logic                  tag_err,    // pulse: TMR repaired a flipped row tag
-    output logic                  acc_perr    // pulse: accumulator word failed parity
+    output logic                  acc_perr,   // pulse: accumulator word failed parity
+    output logic                  arr_perr    // pulse: array checksum mismatch (abft_check)
 );
     logic                  arr_valid;
     logic [PSUM_W*N-1:0]   arr_c;
@@ -112,6 +113,16 @@ module core_ternary #(
         .ovf_clear(err_clear),
         .ovf,
         .perr     (acc_perr)
+    );
+
+    // checksum on the array: sum of the outputs vs. inputs times weight row sums
+    abft_check #(.N(N), .PSUM_W(PSUM_W)) u_abft (
+        .clk, .rst_n,
+        .w_load, .w_row, .w_data,
+        .in_valid, .a_vec,
+        .chk_valid (tag_q[LAT-1][TW-1]),
+        .c_vec     (arr_c),
+        .perr      (arr_perr)
     );
 
     postproc #(.N(N), .ACC_W(ACC_W), .B_W(B_W)) u_pp (

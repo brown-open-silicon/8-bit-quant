@@ -6,6 +6,7 @@
     "dir::../../rtl/accum_buf.sv",
     "dir::../../rtl/postproc.sv",
     "dir::../../rtl/tmr_reg.sv",
+    "dir::../../rtl/abft_check.sv",
     "dir::../../rtl/core_ternary.sv",
     "dir::../../rtl/wb_npu.sv"
   ],

@@ -54,7 +54,7 @@ def sites():
                     ("w_row", 4), ("in_addr", 4), ("rd_addr", 4), ("in_first", 1),
                     ("rd_misc", 32), ("rd_wide", 32), ("rd_bias", 32), ("rd_grp", 2),
                     ("res_ready", 1), ("cfg_err", 1), ("bias_err", 1), ("wmem_err", 1),
-                    ("tag_err", 1), ("acc_err", 1), ("bus_err", 1), ("adr_par", 1)]:
+                    ("tag_err", 1), ("acc_err", 1), ("bus_err", 1), ("arr_err", 1), ("adr_par", 1), ("pp_use", 25)]:
         add("bus/ctrl", name, w)
     for name, w in [("w_data", 32), ("a_vec", 128), ("q_res", 128), ("wide_res", 512)]:
         add("data regs", name, w)
@@ -82,6 +82,11 @@ def sites():
         add("PE pipeline", f"u_core.u_array.g_deskew[{n}].g_delay.sr", 16, N - 1 - n)
     add("PE pipeline", "u_core.u_array.vsr", LAT)            # unused since the TMR tag valid replaced it
     add("bus/ctrl", "u_core.u_array.err", 1)
+    add("array checksum", "u_core.u_abft.wsum", 6, N)
+    add("array checksum", "u_core.u_abft.prod", 16, N)
+    add("array checksum", "u_core.u_abft.exp_sr", 16, LAT - 1)
+    for name, w in [("v1", 1), ("perr", 1)]:
+        add("array checksum", f"u_core.u_abft.{name}", w)
     add("accumulator", "u_core.u_acc.mem", 32, 16 * N)   # [DEPTH][N], flattened by the simulator
     add("accumulator", "u_core.u_acc.par", N, 16)
     add("accumulator", "u_core.u_acc.rd_par", N)

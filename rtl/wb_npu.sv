@@ -11,6 +11,7 @@
 //                            [6] BIAS parity error (reload BIAS)  [7] WMEM parity error (re-send tile)
 //                            [8] row-tag or bus-handshake copy flip (TMR, repaired)  [9] accumulator parity (re-run the layer)
 //                            [10] captured bus address parity (the last access may have gone astray)
+//                            [11] array checksum mismatch (re-run the layer)
 //   0x008  CTRL      W       [0] clear err/ovf (a BIAS parity error stays until BIAS is rewritten)
 //                            [1] clear ERRCNT
 //   0x00C  W_DATA    RW      one weight row: 16 x 2-bit codes, lane n = bits [2n+1:2n]
@@ -21,7 +22,7 @@
 //   0x02C  READ      W       [3:0] acc row -> requantize it; result in Q / WIDE
 //   0x030  W_TILE    W       [3:0] t -> stream weight tile t (WMEM rows 16t..16t+15)
 //   0x034  ERRCNT    R       saturating upset counters (telemetry, docs/radiation.md):
-//                            [7:0] weight 11  [15:8] PP_CFG TMR  [23:16] BIAS/WMEM/accumulator parity
+//                            [7:0] weight 11  [15:8] PP_CFG TMR  [23:16] BIAS/WMEM/accumulator parity, array checksum
 //                            [31:24] row-tag TMR
 //                            into the array, 1 row/cycle (16 cycles)
 //   0x040  Q0-3      R       16 int8 results, 4 per word (0x040..0x04C)
@@ -283,6 +284,13 @@ module wb_npu #(
         .q   (pp_cfg),
         .err (cfg_tmr_err)
     );
+    // The voted value is registered once before it fans out to the postproc
+    // multiplier: voter + multiply in one cycle failed the slow corner (r8). The copy
+    // reloads from the vote every clock, so a flip here lasts one cycle at most.
+    logic [24:0] pp_use;
+    always_ff @(posedge clk or negedge rst_n)
+        if (!rst_n) pp_use <= '0;
+        else          pp_use <= pp_cfg[24:0];
 
     // ---- BIAS parity check (one XOR tree per half-word, into a sticky flag)
     logic [2*N-1:0] bias_bad;
@@ -296,15 +304,17 @@ module wb_npu #(
     logic tag_tmr_err;
     logic acc_perr, acc_err;
     logic bus_err;
+    logic arr_perr, arr_err;
     logic cfg_err, bias_err, wmem_err, tag_err;    // sticky, cleared by CTRL[0]
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            cfg_err <= 1'b0; bias_err <= 1'b0; wmem_err <= 1'b0; tag_err <= 1'b0; acc_err <= 1'b0; bus_err <= 1'b0;
+            cfg_err <= 1'b0; bias_err <= 1'b0; wmem_err <= 1'b0; tag_err <= 1'b0; acc_err <= 1'b0; bus_err <= 1'b0; arr_err <= 1'b0;
         end else begin
             wmem_err <= wmem_bad | (wmem_err & !err_clear);
             tag_err  <= tag_tmr_err | hs_err | (tag_err & !err_clear);
             bus_err  <= adr_bad | (bus_err & !err_clear);
             acc_err  <= acc_perr | (acc_err & !err_clear);
+            arr_err  <= arr_perr | (arr_err & !err_clear);
             cfg_err  <= cfg_tmr_err | (cfg_err  & !err_clear);
             bias_err <= (|bias_bad) | (bias_err & !err_clear);
         end
@@ -312,7 +322,7 @@ module wb_npu #(
 
     // ---- the compute core (weight rows come from W_LOAD or from a W_TILE burst)
     logic w_err, err, ovf, pp_valid;
-    assign err = w_err | cfg_err | bias_err | wmem_err | tag_err | acc_err | bus_err;
+    assign err = w_err | cfg_err | bias_err | wmem_err | tag_err | acc_err | bus_err | arr_err;
     logic [32*N-1:0] wide_vec, rd_vec_unused; // wide_vec, 16xint32, the full precision answers
     logic [8*N-1:0]  q_vec; // 16 x int8, the final small answers after the shift, ReLU & Saturates. These are what the next layer uses
     logic            rd_valid_unused;
@@ -325,10 +335,10 @@ module wb_npu #(
         .in_valid, .in_first, .in_addr, .a_vec,
         .busy,
         .rd_en, .rd_addr, .rd_valid (rd_valid_unused), .rd_vec (rd_vec_unused),
-        .pp_m (pp_cfg[15:0]), .pp_sh (pp_cfg[21:16]), .pp_relu (pp_cfg[24]),
+        .pp_m (pp_use[15:0]), .pp_sh (pp_use[21:16]), .pp_relu (pp_use[24]),
         .pp_bias (bias),
         .pp_valid, .wide_vec, .q_vec,
-        .err_clear, .err (w_err), .ovf, .tag_err (tag_tmr_err), .acc_perr
+        .err_clear, .err (w_err), .ovf, .tag_err (tag_tmr_err), .acc_perr, .arr_perr
     );
     assign irq = err | ovf;
 
@@ -336,7 +346,7 @@ module wb_npu #(
     // stays high, like an unrepaired parity error, counts once), saturate at 255
     logic [31:0] errcnt;
     logic [3:0]  ev, ev_q;
-    assign ev = {tag_tmr_err | hs_err, wmem_bad | (|bias_bad) | acc_perr, cfg_tmr_err, w_err};
+    assign ev = {tag_tmr_err | hs_err, wmem_bad | (|bias_bad) | acc_perr | arr_perr, cfg_tmr_err, w_err};
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             errcnt <= '0; ev_q <= '0;
@@ -393,7 +403,7 @@ module wb_npu #(
             case (widx[4:0])
                 5'h00: rd_misc <= ID;
                 // busy also covers a PUSH accepted this cycle that hasn't entered the pipe yet
-                5'h01: rd_misc <= {21'b0, bus_err, acc_err, tag_err, wmem_err, bias_err, cfg_err, w_err, res_ready, ovf, err, busy | in_valid | loading};
+                5'h01: rd_misc <= {20'b0, arr_err, bus_err, acc_err, tag_err, wmem_err, bias_err, cfg_err, w_err, res_ready, ovf, err, busy | in_valid | loading};
                 5'h03: rd_misc <= w_data;
                 5'h05: rd_misc <= a_vec[31:0];
                 5'h06: rd_misc <= a_vec[63:32];

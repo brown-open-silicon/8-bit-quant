@@ -9,6 +9,9 @@
 (Overflow is tested on accum_buf alone with a narrow ACC_W: tb/test_accum.py.)
 4. acc_parity:       a flipped accumulator word is caught by parity, both when the
                      next K-tile adds to it and when the row is read out.
+5. arr_checksum:     the array checksum (abft_check) stays quiet on random and
+                     extreme data, and catches a flipped partial sum, deskew
+                     register and PE weight.
 """
 import json
 import random
@@ -287,3 +290,56 @@ async def acc_parity(dut):
     await read_rows(dut, addrs)
     await FallingEdge(dut.clk)
     assert seen, "flip before readout not caught"
+
+
+@cocotb.test()
+async def arr_checksum(dut):
+    await reset(dut)
+    rng = random.Random(41)
+    addrs = list(range(8))
+    seen = []
+
+    async def watch():
+        while True:
+            await RisingEdge(dut.clk)
+            if dut.arr_perr.value == 1:
+                seen.append(1)
+    cocotb.start_soon(watch())
+
+    # clean: random tiles, then extremes (all +1 / all -1 weights, inputs at -128/127)
+    rand_w = [[rng.choice([0b00, 0b01, 0b10]) for _ in range(N)] for _ in range(N)]
+    rand_a = [[rng.randint(-128, 127) for _ in range(N)] for _ in addrs]
+    for w, a in [(rand_w, rand_a),
+                 ([[0b01] * N] * N, [[-128] * N, [127] * N] * 4),
+                 ([[0b10] * N] * N, [[-128] * N, [127] * N] * 4),
+                 ([[0b11] * N] * N, rand_a)]:            # 11 counts as 0 in both
+        await load_weights(dut, w)
+        await stream_tile(dut, a, addrs, first=True)
+    assert not seen, "clean data raised arr_perr"
+
+    async def strike(when, path, bit):
+        for _ in range(when):
+            await FallingEdge(dut.clk)
+        h = dut
+        for part in path:
+            h = getattr(h, part) if isinstance(part, str) else h[part]
+        h.value = int(h.value) ^ (1 << bit)
+
+    arr = dut.u_array
+    for name, path, when in [
+            ("partial sum", ["u_array", "g_row", 7, "g_col", 3, "pe", "psum_out"], 12),
+            ("deskew register", ["u_array", "g_deskew", 2, "g_delay", "sr", 4], 25)]:
+        seen.clear()
+        await load_weights(dut, rand_w)
+        cocotb.start_soon(strike(when, path, 11))
+        await stream_tile(dut, rand_a, addrs, first=True)
+        await FallingEdge(dut.clk)
+        assert seen, f"flipped {name} not caught"
+
+    # a PE weight flips after the load (0 -> +1 or +1 -> 0): every vector after it sees it
+    seen.clear()
+    await load_weights(dut, rand_w)
+    w = arr.g_row[5].g_col[9].pe.w
+    w.value = 0b01 if int(w.value) == 0b00 else 0b00
+    await stream_tile(dut, rand_a, addrs, first=True)
+    assert seen, "flipped PE weight not caught"
