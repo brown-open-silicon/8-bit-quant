@@ -61,5 +61,8 @@
   "DRT_THREADS": 2,
   "RUN_POST_GRT_DESIGN_REPAIR": true,
   "RUN_POST_GRT_RESIZER_TIMING": true,
-  "SYNTH_HIERARCHY_MODE": "deferred_flatten"
+  "SYNTH_HIERARCHY_MODE": "deferred_flatten",
+  "PNR_SDC_FILE": "dir::wb_npu.sdc",
+  "SIGNOFF_SDC_FILE": "dir::wb_npu.sdc",
+  "MAX_TRANSITION_CONSTRAINT": 1.5
 }
