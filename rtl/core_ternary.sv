@@ -98,6 +98,8 @@ module core_ternary #(
     assign tag_err = |tag_e;
     logic pp_busy;
     logic acc_busy;
+    logic acc_xv;
+    logic [ACC_W*N-1:0] acc_xvec;
     assign busy = |inflight | acc_busy | pp_busy;
 
     accum_buf #(.N(N), .IN_W(PSUM_W), .ACC_W(ACC_W), .DEPTH(DEPTH)) u_acc (
@@ -112,16 +114,18 @@ module core_ternary #(
         .rd_en, .rd_addr, .rd_valid, .rd_vec, .busy (acc_busy),
         .ovf_clear(err_clear),
         .ovf,
-        .perr     (acc_perr)
+        .perr     (acc_perr),
+        .x_valid  (acc_xv),
+        .x_vec    (acc_xvec)
     );
 
     // checksum on the array: sum of the outputs vs. inputs times weight row sums
-    abft_check #(.N(N), .PSUM_W(PSUM_W)) u_abft (
+    abft_check #(.N(N), .PSUM_W(PSUM_W), .ACC_W(ACC_W)) u_abft (
         .clk, .rst_n,
         .w_load, .w_row, .w_data,
         .in_valid, .a_vec,
-        .chk_valid (tag_q[LAT-1][TW-1]),
-        .c_vec     (arr_c),
+        .chk_valid (acc_xv),          // compared on the accumulator's input register,
+        .x_vec     (acc_xvec),        // so a flip there is covered too
         .perr      (arr_perr)
     );
 

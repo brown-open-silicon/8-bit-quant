@@ -15,6 +15,8 @@
                      keep parity right.
 10. errcnt:          ERRCNT counts each kind of upset once per event, CTRL[1] clears it.
 11. adr_parity:      a flipped captured address bit is reported in STATUS[10].
+12. dat_parity:      a flipped captured write-data bit is reported in STATUS[10].
+13. avec_parity:     a flip in a stored A_VEC word is caught on PUSH, STATUS[11].
 """
 import json
 import random
@@ -25,7 +27,7 @@ import cocotb.utils
 from cocotb.clock import Clock
 from cocotb.triggers import FallingEdge, RisingEdge
 
-from npu_driver import (BUS_ERR, ERRCNT, BIAS, BIAS_ERR, CFG_ERR, CTRL, ERR, ID, W_ERR, WMEM, WMEM_ERR, Npu, PP_CFG,
+from npu_driver import (A_VEC, ARR_ERR, PUSH, BUS_ERR, ERRCNT, BIAS, BIAS_ERR, CFG_ERR, CTRL, ERR, ID, W_ERR, WMEM, WMEM_ERR, Npu, PP_CFG,
                         STATUS, W_DATA)
 
 VECTORS = Path(__file__).parent / "vectors"
@@ -248,3 +250,34 @@ async def adr_parity(dut):
     assert st & BUS_ERR and st & ERR, f"STATUS = {st:#x}"
     await npu.write(CTRL, 1)
     assert await npu.read(STATUS) & ERR == 0
+
+
+@cocotb.test()
+async def dat_parity(dut):
+    npu = await reset(dut)
+    async def strike():                          # flip dat_q right after capture
+        while dut.act.value != 1:
+            await FallingEdge(dut.wb_clk_i)
+        dut.dat_q.value = int(dut.dat_q.value) ^ (1 << 20)
+    cocotb.start_soon(strike())
+    await npu.write(PP_CFG, 0x5678)
+    st = await npu.read(STATUS)
+    assert st & BUS_ERR and st & ERR, f"STATUS = {st:#x}"
+    await npu.write(CTRL, 1)
+    await npu.write(PP_CFG, 0x5678)              # clean write: no flag
+    assert await npu.read(STATUS) & ERR == 0
+
+
+@cocotb.test()
+async def avec_parity(dut):
+    npu = await reset(dut)
+    for i in range(4):
+        await npu.write(A_VEC + 4 * i, 0x01020304 * (i + 1))
+    await npu.write(PUSH, 0x10)
+    await npu.wait_idle()
+    assert await npu.read(STATUS) & ERR == 0, "clean PUSH raised an error"
+    dut.a_vec.value = int(dut.a_vec.value) ^ (1 << 77)   # word 2 flips while it waits
+    await npu.write(PUSH, 0x10)
+    await npu.wait_idle()
+    st = await npu.read(STATUS)
+    assert st & ARR_ERR and st & ERR, f"STATUS = {st:#x}"

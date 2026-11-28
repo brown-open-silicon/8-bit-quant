@@ -13,8 +13,10 @@
 //   cycle t        a_vec, in_valid enter the array (and this checker)
 //   t+1            products a[k]*wsum[k] registered
 //   t+2            expected sum registered, then delayed with the data
-//   t+LAT          c_vec comes out (same cycle as the tag line's valid, chk_valid)
-//   t+LAT+1        perr pulses on a mismatch
+//   t+LAT          c_vec comes out of the array
+//   t+LAT+1        the accumulator has registered it (x_vec, chk_valid): compared here,
+//                  so that register is covered too, upper (sign) bits included
+//   t+LAT+2        perr pulses on a mismatch
 //
 // Misses: a flipped activation whose change is multiplied by weights that sum to
 // zero further along its row, and flips that land on a zero input. A flip in the
@@ -23,6 +25,7 @@
 module abft_check #(
     parameter int N      = 16,
     parameter int PSUM_W = 16,
+    parameter int ACC_W  = 32,
     localparam int LAT   = 2 * N - 1,
     localparam int SW    = $clog2(N) + 2       // row sum in [-N, N]
 ) (
@@ -33,8 +36,8 @@ module abft_check #(
     input  logic [2*N-1:0]       w_data,
     input  logic                 in_valid,
     input  logic [8*N-1:0]       a_vec,
-    input  logic                 chk_valid,    // result for a valid input is on c_vec
-    input  logic [PSUM_W*N-1:0]  c_vec,
+    input  logic                 chk_valid,    // result for a valid input is on x_vec
+    input  logic [ACC_W*N-1:0]   x_vec,        // array result, sign-extended to ACC_W
     output logic                 perr          // pulse: checksum mismatch
 );
     // ---- row sums, written alongside the PE weights (11 counts as 0, like the PE)
@@ -75,23 +78,29 @@ module abft_check #(
         psum_d = '0;
         for (int k = 0; k < N; k++) psum_d = psum_d + prod[k];
     end
-    logic [PSUM_W-1:0] exp_sr [LAT-1];          // exp_sr[0] at t+2 ... exp_sr[LAT-2] at t+LAT
+    logic [PSUM_W-1:0] exp_sr [LAT];            // exp_sr[0] at t+2 ... exp_sr[LAT-1] at t+LAT+1
     always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) for (int i = 0; i < LAT - 1; i++) exp_sr[i] <= '0;
+        if (!rst_n) for (int i = 0; i < LAT; i++) exp_sr[i] <= '0;
         else begin
             exp_sr[0] <= v1 ? psum_d : '0;
-            for (int i = 1; i < LAT - 1; i++) exp_sr[i] <= exp_sr[i-1];
+            for (int i = 1; i < LAT; i++) exp_sr[i] <= exp_sr[i-1];
         end
     end
 
     // ---- t+LAT+1: compare
     logic [PSUM_W-1:0] csum_d;
+    logic              ext_bad;                 // upper bits not a copy of the sign bit
     always_comb begin
-        csum_d = '0;
-        for (int n = 0; n < N; n++) csum_d = csum_d + c_vec[PSUM_W*n +: PSUM_W];
+        csum_d  = '0;
+        ext_bad = 1'b0;
+        for (int n = 0; n < N; n++) begin
+            csum_d  = csum_d + x_vec[ACC_W*n +: PSUM_W];
+            ext_bad = ext_bad | (x_vec[ACC_W*n + PSUM_W - 1 +: ACC_W - PSUM_W + 1] != '0 &&
+                                 x_vec[ACC_W*n + PSUM_W - 1 +: ACC_W - PSUM_W + 1] != '1);
+        end
     end
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) perr <= 1'b0;
-        else        perr <= chk_valid && (csum_d != exp_sr[LAT-2]);
+        else        perr <= chk_valid && (csum_d != exp_sr[LAT-1] || ext_bad);
     end
 endmodule

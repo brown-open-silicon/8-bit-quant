@@ -46,7 +46,10 @@ module accum_buf #(
     // status
     input  logic                  ovf_clear,
     output logic                  ovf,
-    output logic                  perr        // pulse: a stored word failed parity
+    output logic                  perr,       // pulse: a stored word failed parity
+    // stage-1 input register, for the array checksum (abft_check) to compare after it
+    output logic                  x_valid,
+    output logic [ACC_W*N-1:0]    x_vec
 );
     logic signed [ACC_W-1:0] mem [DEPTH][N];
     logic [N-1:0]            par [DEPTH];    // even parity of mem[r][n] in par[r][n]
@@ -60,6 +63,7 @@ module accum_buf #(
     logic          fwd;                      // stage 2 writes the row stage 1 wants
     assign fwd  = v1 && (a1 == in_addr) && !in_first;
     assign busy = v1;
+    assign x_valid = v1;
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin v1 <= 1'b0; a1 <= '0; chk1 <= 1'b0; end
         else begin        v1 <= in_valid; a1 <= in_addr; chk1 <= in_valid && !fwd; end
@@ -79,6 +83,7 @@ module accum_buf #(
                 end
             end
             assign lane_perr1[n] = v1 && chk1 && ((^base1) != bpar1);
+            assign x_vec[ACC_W*n +: ACC_W] = x1;
             // stage 2
             assign sum = base1 + x1;
             // signed overflow: operands same sign, result different sign

@@ -10,8 +10,8 @@
 //                            [4] weight flip (code 11)  [5] PP_CFG copy flip (TMR, repaired)
 //                            [6] BIAS parity error (reload BIAS)  [7] WMEM parity error (re-send tile)
 //                            [8] row-tag or bus-handshake copy flip (TMR, repaired)  [9] accumulator parity (re-run the layer)
-//                            [10] captured bus address parity (the last access may have gone astray)
-//                            [11] array checksum mismatch (re-run the layer)
+//                            [10] captured bus address or write-data parity (redo the last writes)
+//                            [11] array checksum or A_VEC parity mismatch (re-run the layer)
 //   0x008  CTRL      W       [0] clear err/ovf (a BIAS parity error stays until BIAS is rewritten)
 //                            [1] clear ERRCNT
 //   0x00C  W_DATA    RW      one weight row: 16 x 2-bit codes, lane n = bits [2n+1:2n]
@@ -88,6 +88,9 @@ module wb_npu #(
     // send the access to the wrong register (fault campaign). Detect, don't correct.
     logic       adr_par, adr_bad;
     assign adr_bad = req && ((^{adr_q[10:2], we_q}) != adr_par);
+    // same for the write data: parity taken at the pins, checked when the write runs
+    logic       dat_par, dat_bad;
+    assign dat_bad = req && we_q && ((^dat_q) != dat_par);
     logic       in_valid;
     assign mem_sel = adr_q[10];       // 0x400..0x7FF -> weight SRAM
     assign widx    = adr_q[8:2];
@@ -103,7 +106,7 @@ module wb_npu #(
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            act <= 1'b0; adr_par <= 1'b0;
+            act <= 1'b0; adr_par <= 1'b0; dat_par <= 1'b0;
             adr_q <= '0; dat_q <= '0; we_q <= 1'b0; sel_q <= '0;
         end else begin
             if (wbs_stb_i && wbs_cyc_i && !act && !wbs_ack_o && !mem_pend && !bias_pend && !rd_pend) begin
@@ -111,6 +114,7 @@ module wb_npu #(
                 act <= 1'b1;
                 adr_q <= wbs_adr_i; dat_q <= wbs_dat_i; we_q <= wbs_we_i; sel_q <= wbs_sel_i;
                 adr_par <= ^{wbs_adr_i[10:2], wbs_we_i};   // checked when the request runs
+                dat_par <= ^wbs_dat_i;
             end else if (req) begin
                 act <= 1'b0;
             end
@@ -217,6 +221,12 @@ module wb_npu #(
     // front desk registers
     logic [31:0]        w_data; // one weight row, waiting to be loaded
     logic [8*N-1:0]     a_vec; // 16 int 8 inputs
+    logic [3:0]         av_par; // pin parity of each A_VEC word, checked on PUSH (the
+                                // array checksum computes from a_vec, so it can't see these)
+    logic [3:0]         av_now;
+    logic               av_bad;
+    always_comb for (int i = 0; i < 4; i++) av_now[i] = ^a_vec[32*i +: 32];
+    assign av_bad = in_valid && (av_now != av_par);
     logic [31:0]        pp_cfg; // scale (m, shift) + relu. Triple-redundant (tmr_reg), issue #10
     logic [B_W*N-1:0]   bias; // bias setting
     logic [8*N-1:0]     q_res; // result waiting to be read
@@ -239,7 +249,7 @@ module wb_npu #(
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            w_data <= '0; a_vec <= '0; bias <= '0; bias_par <= '0;
+            w_data <= '0; a_vec <= '0; av_par <= '0; bias <= '0; bias_par <= '0;
             {w_load, in_valid, rd_en, err_clear, cnt_clear} <= '0;
             {w_row, in_addr, rd_addr, in_first} <= '0;
             bias_en <= '0;
@@ -251,7 +261,8 @@ module wb_npu #(
                     7'h03: w_data    <= dat_q;
                     7'h04: begin w_load <= 1'b1; w_row <= dat_q[3:0]; end
                     7'h05, 7'h06, 7'h07, 7'h08:
-                           a_vec[32*(widx-7'h05) +: 32] <= dat_q;
+                    begin  a_vec[32*(widx-7'h05) +: 32] <= dat_q;
+                           av_par[widx-7'h05]          <= dat_par; end
                     7'h09: begin in_valid <= 1'b1; in_addr <= dat_q[3:0];
                                  in_first <= dat_q[4]; end
                     7'h0B: begin rd_en <= 1'b1; rd_addr <= dat_q[3:0]; end
@@ -312,9 +323,9 @@ module wb_npu #(
         end else begin
             wmem_err <= wmem_bad | (wmem_err & !err_clear);
             tag_err  <= tag_tmr_err | hs_err | (tag_err & !err_clear);
-            bus_err  <= adr_bad | (bus_err & !err_clear);
+            bus_err  <= adr_bad | dat_bad | (bus_err & !err_clear);
             acc_err  <= acc_perr | (acc_err & !err_clear);
-            arr_err  <= arr_perr | (arr_err & !err_clear);
+            arr_err  <= arr_perr | av_bad | (arr_err & !err_clear);
             cfg_err  <= cfg_tmr_err | (cfg_err  & !err_clear);
             bias_err <= (|bias_bad) | (bias_err & !err_clear);
         end
@@ -346,7 +357,7 @@ module wb_npu #(
     // stays high, like an unrepaired parity error, counts once), saturate at 255
     logic [31:0] errcnt;
     logic [3:0]  ev, ev_q;
-    assign ev = {tag_tmr_err | hs_err, wmem_bad | (|bias_bad) | acc_perr | arr_perr, cfg_tmr_err, w_err};
+    assign ev = {tag_tmr_err | hs_err, wmem_bad | (|bias_bad) | acc_perr | arr_perr | av_bad, cfg_tmr_err, w_err};
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             errcnt <= '0; ev_q <= '0;
