@@ -70,6 +70,7 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
 | + address parity, array checksum (4,000 trials, seeds 100–115) | 33,583 | 86.5% | 8.6% | 4.6% | **0.35%** | 0 |
 | + write-data and A_VEC parity, checksum moved onto the accumulator input (4,000 trials, seeds 100–115) | 33,604 | 86.6% | 8.4% | 4.9% | **0.10%** | 0 |
 | + activation parity chain, registered checksum row sums (4,000 trials, seeds 100–115) | 34,018 | 77.0% | 17.8% | 5.1% | **0.07%** | 0 |
+| + activation parity checked only for valid inputs (4,000 trials, seeds 100–115) | 34,018 | 86.3% | 8.6% | 5.1% | **0.07%** | 0 |
 
 - **First row:** 23 of the 30 silent errors were accumulator words.
 - **Second row:** accumulator parity turned them into detections (18 detected, 14 corrected, 0 silent).
@@ -94,6 +95,7 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
     every cycle, so a flip in a stale activation while idle raised an alarm for data no result used. Since
     fixed: the check now runs only when the activation at the edge belongs to a valid input
     (`test_core.arr_checksum` covers both the caught flip and the idle one).
+- **Seventh row:** the false alarms are gone (PE pipeline "corrected" 331 → 9) and the same 3 silent errors remain.
 - The last three rows ran on Brown's Oscar cluster, 16 Slurm tasks of 250 trials, about 5 minutes each.
 - **Corrected:** a flagged run with the right answer. That's a TMR repair, or a flip in a word that was rewritten before it mattered.
 
