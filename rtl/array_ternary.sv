@@ -109,7 +109,17 @@ module array_ternary #(
     // delay, then one register per PE), checked where the activation leaves the east
     // edge. The array checksum misses an activation flip when the weights after it sum
     // to zero; this catches any single flip in those registers. (A flip in the parity
-    // chain itself is a false alarm.)
+    // chain itself is a false alarm.) Checked only when the activation at the edge
+    // belongs to a valid input: the array shifts every cycle, and a flip in a stale
+    // activation while idle reaches no result (it was half the alarms in campaign 3).
+    // vsr[i] = in_valid from i+1 cycles ago, so row kp's edge lines up with vsr[L-1].
+    logic [LAT-1:0] vsr;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) vsr <= '0;
+        else        vsr <= {vsr[LAT-2:0], in_valid};
+    end
+    assign out_valid = vsr[LAT-1];
+
     logic [N-1:0] row_bad;
     genvar kp;
     generate
@@ -120,21 +130,13 @@ module array_ternary #(
                 if (!rst_n) ph <= '0;
                 else        ph <= {ph[L-2:0], ^a_vec[8*kp +: 8]};
             end
-            assign row_bad[kp] = (^a_h[kp][N]) != ph[L-1];
+            assign row_bad[kp] = vsr[L-1] && ((^a_h[kp][N]) != ph[L-1]);
         end
     endgenerate
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) a_perr <= 1'b0;
         else        a_perr <= |row_bad;
     end
-
-    // ---- valid pipeline (matches the data latency)
-    logic [LAT-1:0] vsr;
-    always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) vsr <= '0;
-        else        vsr <= {vsr[LAT-2:0], in_valid};
-    end
-    assign out_valid = vsr[LAT-1];
 
     // ---- sticky error flag
     always_ff @(posedge clk or negedge rst_n) begin

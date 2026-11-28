@@ -350,7 +350,17 @@ async def arr_checksum(dut):
     seen.clear()
     zero_w = [[0b00] * N for _ in range(N)]
     await load_weights(dut, zero_w)
-    cocotb.start_soon(strike(10, ["u_array", "g_row", 4, "g_col", 6, "pe", "a_out"], 2))
+    cocotb.start_soon(strike(14, ["u_array", "g_row", 4, "g_col", 6, "pe", "a_out"], 2))
     await stream_tile(dut, rand_a, addrs, first=True)
     await FallingEdge(dut.clk)
     assert seen, "flipped activation (zero weights) not caught"
+
+    # the same flip while the array is idle reaches no result: no alarm
+    for _ in range(3 * N):
+        await FallingEdge(dut.clk)
+    seen.clear()
+    h = arr.g_row[4].g_col[6].pe.a_out
+    h.value = int(h.value) ^ (1 << 2)
+    for _ in range(3 * N):
+        await FallingEdge(dut.clk)
+    assert not seen, "idle activation flip raised arr_perr"
