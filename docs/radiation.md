@@ -28,8 +28,9 @@ which is how long a flip can do damage.
 | Accumulator (`accum_buf`) | 8,192 | one layer | one output neuron wrong for one image | **high** (the fault campaign's top source of silent errors) | parity per word, checked on accumulate and readout, sticky `STATUS[9]`. Firmware re-runs the layer | **done** | 256 FFs + XOR trees, about 0.02 mm^2 |
 | BIAS | 768 | one 16-output group | every image in that group off by a constant | medium | parity per half-word, sticky `STATUS[6]`. Firmware rewrites BIAS (it does every group anyway) | **done** (#10) | 32 FFs + XOR, about 0.01 mm^2 |
 | PP_CFG (m, shift, relu) | 32 | whole layer | every output of the layer wrong | **high** (one bit ruins everything) | TMR with self-repair, sticky `STATUS[5]` | **done** (#10) | +64 FFs + voters, about 0.004 mm^2 |
-| Postproc pipeline, results (`q_res`, `wide_res`) | about 900 | a few cycles until the CPU reads | one output wrong once | low | none | — | 0 |
-| Bus capture regs (`adr_q`, `dat_q`) | about 70 | one access | one access goes to the wrong place or carries a wrong value | medium (3 of the last 15 silent errors) | parity of {address, we} taken at the pins, checked at execute, `STATUS[10]`. `dat_q` is unprotected | **done** (address) | 1 FF + XOR tree |
+| PE array data in flight (partial sums, activations, skew/deskew) | about 7,000 | 31 cycles | one output vector wrong | **high** (10 of 15 silent errors before) | checksum: sum of outputs vs. inputs × weight row sums (`abft_check`), compared on the accumulator input, `STATUS[11]` | **done** | about 830 FFs + 16 small multipliers |
+| Postproc pipeline, results (`q_res`, `wide_res`) | about 900 | a few cycles until the CPU reads | one output wrong once | low (3 of the last 4 silent errors) | none | — | 0 |
+| Bus capture regs (`adr_q`, `dat_q`), `A_VEC` | about 200 | one access | one access goes to the wrong place or carries a wrong value | medium | parity of {address, we} and of the write data taken at the pins, checked at execute, `STATUS[10]`. `A_VEC` words keep the pin parity, checked on PUSH, `STATUS[11]` | **done** | 6 FFs + XOR trees |
 | Clock / reset tree | — | — | glitch resets the NPU or double-clocks | medium | Caravel's problem; the CPU re-inits on reset | — | — |
 
 What we already have:
@@ -66,6 +67,8 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
 | PP_CFG TMR, BIAS + WMEM parity, tag TMR | 32,423 | 86.2% | 7.8% | 3.0% | **3.0%** | 0 |
 | + accumulator parity | 32,713 | 85.8% | 8.9% | 4.7% | **0.6%** | 0 |
 | + handshake TMR, ack gating, first-tile accumulator check (2,000 trials, seed 3) | 32,721 | 85.4% | 9.0% | 4.9% | **0.75%** | 0 (and 0 desync) |
+| + address parity, array checksum (4,000 trials, seeds 100–115) | 33,583 | 86.5% | 8.6% | 4.6% | **0.35%** | 0 |
+| + write-data and A_VEC parity, checksum moved onto the accumulator input (4,000 trials, seeds 100–115) | 33,604 | 86.6% | 8.4% | 4.9% | **0.10%** | 0 |
 
 - **First row:** 23 of the 30 silent errors were accumulator words.
 - **Second row:** accumulator parity turned them into detections (18 detected, 14 corrected, 0 silent).
@@ -78,6 +81,13 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
   - 3 in the captured bus address (`adr_q`). Since fixed: a parity bit taken from the pins at capture, checked when the access runs, `STATUS[10]`.
   - 1 in `a_vec`, 1 in `wide_res`.
   - The first and third rows use different random draws; the second row used the same seed as the first.
+- **Fourth row (array checksum):** PE-array silent errors fell from 10 to 2. Of the 14 left, 4 were in `a_vec`
+  (the checksum computes from the same register, so it can't see it), 4 in the accumulator's input register
+  (after the array, before the old compare point), 1 in `dat_q`, and the rest in postproc / results.
+- **Fifth row, 4 silent errors left:** 2 in postproc lane registers, 1 in `rd_wide` (the read mux), 1 activation in a
+  skew register (the case the checksum can miss). All are short-lived values on the way out to the CPU.
+  Covering them needs a duplicate postproc lane or a re-read-and-compare in firmware.
+- The last two rows ran on Brown's Oscar cluster, 16 Slurm tasks of 250 trials, about 5 minutes each.
 - **Corrected:** a flagged run with the right answer. That's a TMR repair, or a flip in a word that was rewritten before it mattered.
 
 ## Build order

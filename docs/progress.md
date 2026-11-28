@@ -24,6 +24,9 @@ Every item below has a commit, and every RTL change has a test in `tb/`. `make s
 | Radiation | Radiation plan: threats, per-block table, area costs, build order | #7 | `docs/radiation.md` |
 | Verification | Array edge cases: zero weights, extreme sums, all 256 one-hot positions, gapped stream, reload | #3 | `tb/test_array.py` |
 | Verification | CI workflow running `make sim` in the EDA image (file ready; pushing it needs a token with `workflow` scope) | #5 | `.github/workflows/sim.yml` |
+| Radiation | Array checksum (`abft_check`): sum of outputs vs. inputs × weight row sums | plan | `rtl/abft_check.sv`, `test_core.arr_checksum` |
+| Radiation | Write-data and A_VEC parity from the bus pins | plan | `rtl/wb_npu.sv`, `test_wb.dat_parity`, `test_wb.avec_parity` |
+| Radiation | Fault campaign: silent errors 3.0% → **0.10%**, 0 hangs (4,000 trials on Oscar) | plan item 5 | `docs/radiation.md` |
 | Integration | `user_project_wrapper`: template ports, address decode with gated stb/cyc, default slave, IRQ, tie-offs | #4 | `rtl/user_project_wrapper.v`, `tb/test_wrapper.py` |
 
 ## STATUS / CTRL changes (firmware must know)
@@ -36,6 +39,9 @@ Every item below has a commit, and every RTL change has a test in `tb/`. `make s
 | STATUS | [6] | BIAS parity. Stays set until BIAS is rewritten |
 | STATUS | [7] | weight-SRAM parity. Re-send the tile |
 | STATUS | [8] | row-tag copy flipped (TMR already repaired it) |
+| STATUS | [9] | accumulator parity. Re-run the layer |
+| STATUS | [10] | captured address or write data failed parity. Redo the last writes |
+| STATUS | [11] | array checksum or A_VEC parity. Re-run the layer |
 | CTRL | [1] | clear ERRCNT |
 | ERRCNT (0x034) | [7:0] [15:8] [23:16] [31:24] | weight `11`, PP_CFG TMR, BIAS/WMEM parity, row-tag TMR |
 
