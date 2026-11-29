@@ -104,9 +104,11 @@ the 102 test scenes.
 
 ## Next
 
-1. **Throughput:**
-   - Keep the weights resident across batches; today the driver re-stores tiles for every 16 pixels.
-   - Measure the firmware (C) path, not just the Python driver.
+1. **Throughput:** the C firmware (`firmware/cloud_mask.c`, `test_firmware.firmware_cloud_mask`) runs the
+   pixel model at 646 cycles per pixel with the weights resident in the SRAM. That's 16.1 µs per pixel, about
+   17 s per subscene. Re-sending the weights every batch costs 690 cycles per pixel.
+   - Almost all of it is bus traffic: activations written to `A_VEC` and read back between layers.
+   - The next step is hardware: let one layer's int8 outputs feed the next layer's inputs on chip.
 2. **Pick the flight model:** pixel 48 × 48 (on-chip weights, fastest, 91.7%) vs. 3 × 3 128 × 64 × 32 (94.2%,
    106 tiles streamed). The cost of streaming is measured on the RTL next.
 3. **Snow and water:** try NDSI-like inputs, or more capacity, for the 87% cases above.
