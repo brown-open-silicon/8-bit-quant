@@ -60,14 +60,18 @@ module accum_buf #(
     // stage-1 registers (shared by all lanes)
     logic          v1;
     logic [AW-1:0] a1;
+    logic          a1p, a1_bad;              // parity of the write row: a flipped a1 wrote a
+                                             // right sum into the wrong row, with good parity
+                                             // (fault campaign 7's one silent error)
     logic          fwd;                      // stage 2 writes the row stage 1 wants
     assign fwd  = v1 && (a1 == in_addr) && !in_first;
     assign busy = v1;
     assign x_valid = v1;
     always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin v1 <= 1'b0; a1 <= '0; chk1 <= 1'b0; end
-        else begin        v1 <= in_valid; a1 <= in_addr; chk1 <= in_valid && !fwd; end
+        if (!rst_n) begin v1 <= 1'b0; a1 <= '0; a1p <= 1'b0; chk1 <= 1'b0; end
+        else begin        v1 <= in_valid; a1 <= in_addr; a1p <= ^in_addr; chk1 <= in_valid && !fwd; end
     end
+    assign a1_bad = v1 && ((^a1) != a1p);
 
     genvar n;
     generate
@@ -101,7 +105,7 @@ module accum_buf #(
         end
     endgenerate
 
-    assign perr = |lane_perr1 | |lane_perr_rd;
+    assign perr = |lane_perr1 | |lane_perr_rd | a1_bad;
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin

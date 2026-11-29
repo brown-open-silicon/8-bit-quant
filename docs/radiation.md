@@ -73,6 +73,7 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
 | + activation parity checked only for valid inputs (4,000 trials, seeds 100–115) | 34,018 | 86.3% | 8.6% | 5.1% | **0.07%** | 0 |
 | + postproc in two copies, result-word parity (4,000 trials, seeds 100–115) | 34,284 | 86.2% | 8.7% | 5.2% | **0 of 4,000** | 0 |
 | same design, 30,000 trials (seeds 100–219) | 34,284 | 86.3% | 8.7% | 5.0% | **0.01%** (3) | 0 |
+| + BIAS write-data re-check, postproc sequencing in two copies (30,000 trials, seeds 100–219) | 34,305 | 86.2% | 8.9% | 4.9% | **0.003%** (1) | 0 |
 
 - **First row:** 23 of the 30 silent errors were accumulator words.
 - **Second row:** accumulator parity turned them into detections (18 detected, 14 corrected, 0 silent).
@@ -108,6 +109,10 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
   - 1 in postproc's valid pipeline (`v1`): a lane was skipped, leaving a stale result both datapath copies
     agreed on. Since fixed: the sequencing (`run`, `g`, `v0`–`v2`, `g0`–`g2`, `out_valid`) runs in two copies
     (`pp_ctrl`), compared every cycle (`test_wb.result_check` covers it).
+- **Tenth row, 1 silent error in 30,000:** the BIAS and postproc fixes held. The one left is the accumulator's
+  write row (`a1`): a flip in stage 2 writes a correct sum into the wrong row with good parity. Since fixed: a
+  parity bit taken with the row and checked at the write, reported as accumulator parity (`STATUS[9]`, re-run the
+  layer). `test_core.acc_parity` covers it.
 - The last three rows ran on Brown's Oscar cluster, 16 Slurm tasks of 250 trials, about 5 minutes each.
 - **Corrected:** a flagged run with the right answer. That's a TMR repair, or a flip in a word that was rewritten before it mattered.
 

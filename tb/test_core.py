@@ -292,6 +292,22 @@ async def acc_parity(dut):
     await FallingEdge(dut.clk)
     assert seen, "flip before readout not caught"
 
+    # the write row flips while a sum is in stage 2: the sum lands in the wrong row,
+    # with good parity, so only the row's own parity bit (a1p) can tell
+    seen.clear()
+    await load_weights(dut, tiles[0][0])
+
+    async def strike_a1():
+        while True:
+            await FallingEdge(dut.clk)
+            if int(dut.u_acc.v1.value):
+                break
+        dut.u_acc.a1.value = int(dut.u_acc.a1.value) ^ 0b10
+    cocotb.start_soon(strike_a1())
+    await stream_tile(dut, tiles[0][1], addrs, first=True)
+    await FallingEdge(dut.clk)
+    assert seen, "flipped write row not caught"
+
 
 @cocotb.test()
 async def arr_checksum(dut):

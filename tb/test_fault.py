@@ -99,7 +99,7 @@ def sites():
         add("accumulator", f"u_core.u_acc.g_lane[{n}].x1", 32)
         add("accumulator", f"u_core.u_acc.g_lane[{n}].base1", 32)
         add("accumulator", f"u_core.u_acc.g_lane[{n}].bpar1", 1)
-    for name, w in [("v1", 1), ("a1", 4), ("rd_vec", 512), ("rd_valid", 1), ("ovf", 1)]:
+    for name, w in [("v1", 1), ("a1", 4), ("a1p", 1), ("rd_vec", 512), ("rd_valid", 1), ("ovf", 1)]:
         add("accumulator", f"u_core.u_acc.{name}", w)
     for c in "ab":
         for name, w in [("g", 4), ("g0", 4), ("g1", 4), ("g2", 4), ("run", 1),
