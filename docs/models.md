@@ -35,25 +35,29 @@ band before writing `A_VEC`.
 ## Results
 
 Train 1.64 M pixels from 411 scenes, test 408 k pixels from 102 other scenes. Ternary rows are scored with the
-chip's integer arithmetic (`tnet.int_forward`), not the float simulation. One training run each (seed 0); a
-3-seed sweep is next, so treat differences under about a point as noise.
+chip's integer arithmetic (`tnet.int_forward`), not the float simulation. Mean ± standard deviation over 3
+training seeds (GPU, 20 epochs). "Float" means float weights; hidden activations are int8 in every row.
 
 | Model | Weights | Clear / cloud / shadow | Cloud vs. not | Scene cloud-cover error | 16 × 16 tiles |
 |---|---|---|---|---|---|
-| pixel, 13 → 48 → 48 → 3 | ternary | 89.4% | 91.7% | 8.0 pp | 15 (fits on chip) |
-| pixel, 13 → 48 → 48 → 3 | float | 90.2% | 92.1% | 7.5 pp | — |
-| pixel, 13 → 32 → 32 → 3 | ternary | 89.9% | 92.0% | 7.8 pp | 8 |
-| pixel, 13 → 64 → 64 → 64 → 3 | ternary | 90.7% | 92.7% | 7.1 pp | 40 |
-| pixel, 13 → 128 → 128 → 3 | float | 91.7% | 93.8% | 5.7 pp | 80 |
-| 3 × 3, 117 → 64 → 32 → 3 | ternary | 91.4% | 93.7% | 6.0 pp | 42 |
-| 3 × 3, 117 → 128 → 64 → 3 | ternary | **91.8%** | **94.0%** | 5.8 pp | 100 |
-| 3 × 3, 117 → 256 → 128 → 3 | float | 91.6% | 94.3% | 5.0 pp | 264 |
+| pixel, 13 → 32 → 32 → 3 | ternary | 89.7 ± 0.1% | 91.8 ± 0.1% | 8.0 pp | 8 |
+| pixel, 13 → 48 → 48 → 3 | ternary | 89.4 ± 0.3% | 91.7 ± 0.3% | 8.1 pp | 15 (fits on chip) |
+| pixel, 13 → 48 → 48 → 3 | float | 91.0 ± 0.7% | 93.4 ± 0.5% | 6.2 pp | — |
+| pixel, 13 → 96 → 96 → 3 | ternary | 90.6 ± 0.2% | 92.8 ± 0.1% | 7.0 pp | 48 |
+| pixel, 13 → 128 → 128 → 3 | float | 91.7 ± 0.3% | 94.0 ± 0.2% | 5.4 pp | — |
+| 3 × 3, 117 → 64 → 32 → 3 | ternary | 91.1 ± 0.4% | 93.3 ± 0.4% | 6.4 pp | 42 |
+| 3 × 3, 117 → 128 → 64 → 3 | ternary | 91.7 ± 0.2% | 93.9 ± 0.1% | 5.8 pp | 100 |
+| 3 × 3, 117 → 128 → 64 → 32 → 3 | ternary | **91.9 ± 0.2%** | **94.2 ± 0.2%** | 5.5 pp | 106 |
+| 3 × 3, 117 → 256 → 128 → 3 | float | 91.1 ± 0.4% | 94.2 ± 0.1% | 5.1 pp | — |
 
 What this says:
-- **Ternary costs well under a point** at the same size.
-- **The pixel's neighbours help more than width.** 3 × 3 input adds about 2 points; widening a per-pixel net
-  adds less.
+- **Small models pay for ternary.** At 48 × 48 per pixel, ternary loses 1.7 points (91.7% vs. 93.4%). A
+  single-seed run had shown "under a point", and the seeds corrected it.
+- **Size buys it back.** The best ternary model (3 × 3 input, 128 → 64 → 32) matches the best float one at 94.2%.
+  That's Fmask's level, with about 100 tiles (26 KB of ternary weights, so weights stream).
+- **Neighbours beat width.** At about 42 tiles, 3 × 3 input (93.3%) beats a wider per-pixel net (92.8% at 48 tiles).
 - **Shadow is the hard class.** It's 1.4% of pixels.
+- **Square root vs. linear input:** no clear difference (91.7 ± 0.3% vs. 92.2 ± 0.7%). Square root stays for now.
 
 **On the RTL** (`test_wb.cloud_model`, pixel 13 → 48 → 48 → 3):
 - 16 pixels bit-exact through the bus, weights from the SRAM buffer.
@@ -62,12 +66,11 @@ What this says:
 
 ## Next
 
-1. **Seeds:** a 3-seed sweep (running) for error bars.
 2. **Throughput:**
    - Keep the weights resident across batches; today the driver re-stores tiles for every 16 pixels.
    - Measure the firmware (C) path, not just the Python driver.
-3. **Pick the flight model:** pixel 48 × 48 (on-chip weights, fastest) vs. 3 × 3 64 × 32 (two points better,
-   weights stream).
+3. **Pick the flight model:** pixel 48 × 48 (on-chip weights, fastest, 91.7%) vs. 3 × 3 128 × 64 × 32 (94.2%,
+   106 tiles streamed). The cost of streaming is measured on the RTL next.
 4. **Hard cases:** accuracy on the dataset's snow/ice, thin-cloud and bright-desert tags. These are where
    CloudScout fell to 67%.
 5. **Bit-flip robustness:** flip stored weights as in `experiment.py` and measure accuracy, with and without the
