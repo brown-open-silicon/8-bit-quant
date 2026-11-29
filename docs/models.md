@@ -115,6 +115,18 @@ leaves free:
 All within noise. The bands already carry what the ratios do, and the network learns its own band
 combinations. The `+idx` feature code stays in `s2cloud.py` for reference.
 
+**Longer training helps; distillation barely does** (`quant/cloud_distill.py`, 3 seeds). The teacher is a float
+3 × 3 117 → 256 → 128 → 3 (93.7%). "Teacher weight" is how much of the loss is matching its softened outputs.
+
+| Student (ternary) | 20 epochs | 40 epochs | 40 epochs, teacher weight 0.5 | 40 epochs, teacher weight 0.8 |
+|---|---|---|---|---|
+| pixel 48 × 48 (15 tiles, on chip) | 91.7 ± 0.3% | 92.4 ± 0.3% | 92.1 ± 0.3% | **92.5 ± 0.2%** |
+| 3 × 3 64 × 32 (42 tiles) | 93.3 ± 0.4% | 93.8 ± 0.4% | 93.6 ± 0.4% | **94.0 ± 0.1%** |
+
+- **Twice the epochs is worth 0.5–0.7 points.**
+- **The teacher at weight 0.8 adds about 0.1–0.2**, within noise, though the seeds agree more closely.
+- **The 42-tile ternary model now matches its float teacher.**
+
 ## Next
 
 1. **Throughput:** the C firmware (`firmware/cloud_mask.c`, `test_firmware.firmware_cloud_mask`) runs the

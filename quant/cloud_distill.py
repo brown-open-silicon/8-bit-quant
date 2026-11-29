@@ -16,6 +16,9 @@ import tnet
 import tnet_torch
 
 
+RUNS = [(0.0, 40), (0.5, 40), (0.8, 40)]     # (distillation weight, epochs); --long: 80 epochs
+
+
 def main(path):
     d = s2cloud.load(path)
     ytr, yte, ste = d["y_train"], d["y_test"], d["s_test"]
@@ -30,7 +33,7 @@ def main(path):
     print(f"teacher float 3x3 256x128: cloud {acc:.4f}")
     for name, kind, hidden in [("px-48x48", "centre", [48, 48]), ("3x3-64x32", "patch3", [64, 32])]:
         xtr, xte = feat(d["x_train"], kind), feat(d["x_test"], kind)
-        for alpha, epochs in [(0.0, 40), (0.5, 40), (0.8, 40)]:
+        for alpha, epochs in RUNS:
             r = []
             for seed in range(3):
                 net = tnet_torch.train([xtr.shape[1]] + hidden + [3], xtr, ytr, epochs=epochs, lr=3e-3,
@@ -44,4 +47,6 @@ def main(path):
 
 
 if __name__ == "__main__":
+    if "--long" in sys.argv:
+        RUNS = [(0.0, 80), (0.8, 80)]
     main(sys.argv[1])
