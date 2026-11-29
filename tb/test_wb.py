@@ -19,6 +19,8 @@
 13. avec_parity:     a flip in a stored A_VEC word is caught on PUSH, STATUS[11].
 14. result_check:    postproc's two copies disagree, the captured row fails parity, or a
                      stored Q/WIDE word fails parity on read: STATUS[12]; READ again fixes it.
+15. cloud_model:     the Sentinel-2 cloud-mask MLP (quant/cloud_experiment.py), every layer
+                     bit-exact over the bus with weights from the SRAM buffer.
 """
 import json
 import random
@@ -344,3 +346,29 @@ async def result_check(dut):
         assert st & RES_ERR, f"{name}: STATUS = {st:#x}"
         await npu.write(CTRL, 1)
         assert await npu.read_row(0, wide=wide) == (want if wide else want_q), f"{name}: READ again is wrong"
+
+
+@cocotb.test()
+async def cloud_model(dut):
+    path = VECTORS / "cloud_mlp.json"
+    if not path.exists():
+        dut._log.info("no tb/vectors/cloud_mlp.json (run quant/cloud_experiment.py): skipped")
+        return
+    npu = await reset(dut)
+    d = json.loads(path.read_text())
+    n_px = 16
+    a = d["x"][:n_px]
+    t0 = cocotb.utils.get_sim_time("ns")
+    for i, ly in enumerate(d["layers"]):
+        last = i == len(d["layers"]) - 1
+        a = await npu.dense(a, ly["w"], ly["m"], ly["sh"], ly["b"], relu=ly["relu"],
+                            wide=last, wmem=True)
+        assert a == d["outs"][i][:n_px], f"layer {i} mismatch over the bus"
+    cycles = int((cocotb.utils.get_sim_time("ns") - t0) / 10)
+    preds = [max(range(len(r)), key=lambda c: r[c]) for r in a]
+    assert preds == d["pred"][:n_px]
+    assert await npu.read(STATUS) & ERR == 0
+    correct = sum(p == y for p, y in zip(preds, d["label"][:n_px]))
+    dut._log.info(f"cloud MLP over Wishbone: {n_px} pixels bit-exact, {correct}/{n_px} match the "
+                  f"label, {cycles:,} cycles ({cycles // n_px:,}/pixel at 40 MHz = "
+                  f"{cycles / n_px / 40:.1f} us/pixel)")
