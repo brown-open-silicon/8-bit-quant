@@ -46,6 +46,10 @@ module npu_top #(
     logic        npu_ack, npu_irq;
     logic [31:0] npu_dat;
     wb_npu u_npu (
+`ifdef USE_POWER_PINS
+        .vccd1     (vccd1),     // the SRAM macro inside needs them
+        .vssd1     (vssd1),
+`endif
         .wb_clk_i  (wb_clk_i),
         .wb_rst_i  (wb_rst_i),
         .wbs_stb_i (wbs_stb_i && npu_sel),
