@@ -72,16 +72,30 @@ def load(path=PIXELS, test_frac=0.2, seed=0):
             "x_test": x[te], "y_test": y[te], "s_test": sc[te], "names": d["names"]}
 
 
+def indices(c):
+    """Normalized differences of the centre pixel, mapped to [0, 1]. They fill the 3
+    input slots a pixel leaves free (13 bands padded to 16), so they cost no tiles.
+      NDSI (B03, B11) snow vs. cloud; NDVI (B08, B04) vegetation; NDWI (B03, B08) water."""
+    b = {n: np.clip(c[:, i], 1e-4, None) for i, n in enumerate(BANDS)}
+    nd = lambda a, z: (a - z) / (a + z)
+    return np.stack([nd(b["B03"], b["B11"]), nd(b["B08"], b["B04"]), nd(b["B03"], b["B08"])], 1) * 0.5 + 0.5
+
+
 def features(x, kind="centre", transform="sqrt"):
     """Reflectance patches (n, 9, 13) -> features in [0, 1], before int8 quantization.
-    centre: the pixel's 13 bands. patch3: all 9 x 13 values.
+    centre: the pixel's 13 bands. patch3: all 9 x 13 values. A "+idx" suffix appends
+    the centre pixel's NDSI / NDVI / NDWI (see indices()).
     sqrt spreads the dark end (water, shadow) over more int8 levels than linear."""
+    idx = kind.endswith("+idx")
+    kind = kind.removesuffix("+idx")
     v = x[:, 4] if kind == "centre" else x.reshape(len(x), -1)
     v = np.clip(v, 0, None)
     if transform == "sqrt":
         v = np.sqrt(np.minimum(v, 1.6) / 1.6)
     else:
         v = np.minimum(v, 1.27) / 1.27
+    if idx:
+        v = np.concatenate([v, indices(x[:, 4])], 1)
     return v.astype(np.float32)
 
 

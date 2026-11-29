@@ -45,6 +45,13 @@ GPU_VARIANTS = [
     ("3x3-128x64x32",   "patch3", "sqrt", [128, 64, 32], True),
     ("3x3-256x128 float","patch3", "sqrt", [256, 128], False),
 ]
+IDX_VARIANTS = [
+    ("px-48x48 +idx",     "centre+idx", "sqrt", [48, 48], True),
+    ("px-32x32 +idx",     "centre+idx", "sqrt", [32, 32], True),
+    ("px-96x96 +idx",     "centre+idx", "sqrt", [96, 96], True),
+    ("3x3-64x32 +idx",    "patch3+idx", "sqrt", [64, 32], True),
+    ("3x3-128x64x32 +idx","patch3+idx", "sqrt", [128, 64, 32], True),
+]
 CHOSEN = "px-48x48"
 
 
@@ -72,7 +79,11 @@ def run(path, quick=False, gpu=False, seeds=1, log=print):
     rows, nets = [], {}
     if gpu:
         import tnet_torch
-    for name, feat, tf, hidden, tern in VARIANTS + (GPU_VARIANTS if gpu else []):
+    only = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--only=")), None)
+    todo = VARIANTS + (GPU_VARIANTS + IDX_VARIANTS if gpu else [])
+    if only:
+        todo = [v for v in todo if only in v[0]]
+    for name, feat, tf, hidden, tern in todo:
         xtr = tnet.quantize_input(s2cloud.features(d["x_train"][tr], feat, tf)).astype(np.float32)
         xte = tnet.quantize_input(s2cloud.features(d["x_test"], feat, tf))
         sizes = [xtr.shape[1]] + hidden + [3]
@@ -132,9 +143,10 @@ if __name__ == "__main__":
     rows, nets, d = run(args[0] if args else s2cloud.PIXELS, quick="--quick" in sys.argv,
                         gpu="--gpu" in sys.argv,
                         seeds=int(next((a.split("=")[1] for a in sys.argv if a.startswith("--seeds=")), 1)))
-    net, model, feat, tf = nets[CHOSEN]
-    export(model, feat, tf, d)
-    np.savez(ROOT / "data" / "cloud_mlp.npz",
-             **{f"q{i}": ly["q"] for i, ly in enumerate(model["layers"])},
-             **{f"b{i}": ly["b"] for i, ly in enumerate(model["layers"])},
-             ms=np.array([[ly["m"], ly["sh"]] for ly in model["layers"]]))
+    if CHOSEN in nets:
+        net, model, feat, tf = nets[CHOSEN]
+        export(model, feat, tf, d)
+        np.savez(ROOT / "data" / "cloud_mlp.npz",
+                 **{f"q{i}": ly["q"] for i, ly in enumerate(model["layers"])},
+                 **{f"b{i}": ly["b"] for i, ly in enumerate(model["layers"])},
+                 ms=np.array([[ly["m"], ly["sh"]] for ly in model["layers"]]))
