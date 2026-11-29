@@ -102,6 +102,19 @@ the 102 test scenes.
 - **Detection only matters at extreme rates.** At 3e-2, reading `11` as 0 is worth 7 points. At 1e-2 the two are
   within trial noise (5 trials).
 
+**Spectral indices don't help** (3 seeds). NDSI, NDVI and NDWI were tried in the three input slots a pixel
+leaves free:
+
+| Model | without | with indices |
+|---|---|---|
+| pixel 48 × 48 | 91.7 ± 0.3% | 91.4 ± 0.1% |
+| pixel 96 × 96 | 92.8 ± 0.1% | 92.9 ± 0.3% |
+| 3 × 3 64 × 32 | 93.3 ± 0.4% | 93.4 ± 0.2% |
+| 3 × 3 128 × 64 × 32 | 94.2 ± 0.2% | 93.9 ± 0.2% |
+
+All within noise. The bands already carry what the ratios do, and the network learns its own band
+combinations. The `+idx` feature code stays in `s2cloud.py` for reference.
+
 ## Next
 
 1. **Throughput:** the C firmware (`firmware/cloud_mask.c`, `test_firmware.firmware_cloud_mask`) runs the
@@ -111,4 +124,4 @@ the 102 test scenes.
    - The next step is hardware: let one layer's int8 outputs feed the next layer's inputs on chip.
 2. **Pick the flight model:** pixel 48 × 48 (on-chip weights, fastest, 91.7%) vs. 3 × 3 128 × 64 × 32 (94.2%,
    106 tiles streamed). The cost of streaming is measured on the RTL next.
-3. **Snow and water:** try NDSI-like inputs, or more capacity, for the 87% cases above.
+3. **Snow and water:** more capacity, or distillation from a float teacher, for the 87% cases above.
