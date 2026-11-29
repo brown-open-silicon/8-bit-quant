@@ -16,6 +16,7 @@ and is built to tolerate radiation-style bit flips. Brown Open Silicon.
 | [docs/interfaces.md](docs/interfaces.md) | Specs for the blocks other teams plug in (PVT sensor, SRAM, Caravel) |
 | [docs/glossary.md](docs/glossary.md) | PE, MAC, systolic, PDK, DRC... in plain words |
 | [docs/radiation.md](docs/radiation.md) | What radiation does to each block, what protects it, what to build next |
+| [docs/models.md](docs/models.md) | What the chip runs: Sentinel-2 cloud masking, results, next steps |
 
 ## Status
 

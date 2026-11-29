@@ -1,6 +1,6 @@
 """Cloud-mask models for the chip: which ternary MLP is worth running on orbit?
 
-    python quant/cloud_experiment.py [pixels.npz] [--quick] [--gpu]
+    python quant/cloud_experiment.py [pixels.npz] [--quick] [--gpu] [--seeds=3]
 
 --gpu trains with PyTorch (tnet_torch, same QAT and export) on all pixels for more
 epochs, and adds the larger variants (GPU_VARIANTS).
@@ -58,7 +58,7 @@ def metrics(pred, y, scene):
     return acc3, cloud, float(np.mean(cover))
 
 
-def run(path, quick=False, gpu=False, log=print):
+def run(path, quick=False, gpu=False, seeds=1, log=print):
     d = s2cloud.load(path)
     n_tr = 300_000 if quick or not gpu and len(d["y_train"]) > 1_000_000 else len(d["y_train"])
     n_tr = min(n_tr, len(d["y_train"]))
@@ -76,25 +76,32 @@ def run(path, quick=False, gpu=False, log=print):
         xtr = tnet.quantize_input(s2cloud.features(d["x_train"][tr], feat, tf)).astype(np.float32)
         xte = tnet.quantize_input(s2cloud.features(d["x_test"], feat, tf))
         sizes = [xtr.shape[1]] + hidden + [3]
+        res = []
         t0 = time.time()
-        if gpu:
-            net = tnet_torch.train(sizes, xtr, ytr, epochs=3 if quick else 20, lr=3e-3,
-                                   batch=4096, class_w=class_w, ternary=tern, log=lambda s: None)
-        else:
-            net = tnet.TernaryMLP(sizes)
-            net.ternary = tern
-            net.train(xtr, ytr, epochs=3 if quick else 8, lr=2e-3, batch=1024, class_w=class_w,
-                      log=lambda s: None)
-        model = net.export()
-        if tern:
-            pred, _ = tnet.int_forward(model, xte)            # the chip's integer arithmetic
-        else:
-            pred = net.predict(xte.astype(np.float32))
-        a3, ac, cv = metrics(pred, yte, ste)
-        rows.append((name, a3, ac, cv, tnet.tiles(model), time.time() - t0))
-        log(f"  {name:18s} acc3 {a3:.4f}  cloud {ac:.4f}  cover {cv:5.2f} pp  "
+        for seed in range(seeds):
+            if gpu:
+                net = tnet_torch.train(sizes, xtr, ytr, epochs=3 if quick else 20, lr=3e-3,
+                                       batch=4096, class_w=class_w, ternary=tern, seed=seed,
+                                       log=lambda s: None)
+            else:
+                net = tnet.TernaryMLP(sizes, seed=seed)
+                net.ternary = tern
+                net.train(xtr, ytr, epochs=3 if quick else 8, lr=2e-3, batch=1024,
+                          class_w=class_w, seed=seed, log=lambda s: None)
+            model = net.export()
+            if tern:
+                pred, _ = tnet.int_forward(model, xte)        # the chip's integer arithmetic
+            else:
+                pred = net.predict(xte.astype(np.float32))
+            res.append(metrics(pred, yte, ste))
+            if seed == 0:
+                nets[name] = (net, model, feat, tf)
+        r = np.array(res)
+        mu, sd = r.mean(0), r.std(0)
+        rows.append((name, *mu, tnet.tiles(model), time.time() - t0))
+        pm = (lambda i, f: f"{mu[i]:{f}} +-{sd[i]:{f}}") if seeds > 1 else (lambda i, f: f"{mu[i]:{f}}")
+        log(f"  {name:18s} acc3 {pm(0, '.4f')}  cloud {pm(1, '.4f')}  cover {pm(2, '5.2f')} pp  "
             f"tiles {tnet.tiles(model):3d}  ({time.time() - t0:.0f} s)")
-        nets[name] = (net, model, feat, tf)
     return rows, nets, d
 
 
@@ -123,7 +130,8 @@ def export(model, feat, tf, d, n_px=32, path=VECTORS / "cloud_mlp.json"):
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     rows, nets, d = run(args[0] if args else s2cloud.PIXELS, quick="--quick" in sys.argv,
-                        gpu="--gpu" in sys.argv)
+                        gpu="--gpu" in sys.argv,
+                        seeds=int(next((a.split("=")[1] for a in sys.argv if a.startswith("--seeds=")), 1)))
     net, model, feat, tf = nets[CHOSEN]
     export(model, feat, tf, d)
     np.savez(ROOT / "data" / "cloud_mlp.npz",
