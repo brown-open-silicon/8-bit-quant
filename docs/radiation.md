@@ -77,6 +77,7 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
 | + accumulator write-row parity (30,000 trials, seeds 100–219; see note) | 34,306 / 34,521 | 86.4% | 8.7% | 4.9% | **0.003%** (1, + 1 desync) | 0 |
 | + reset synchronizer, `res_ready`/`ld_v` TMR, checksum pipeline stage (30,000 trials, seeds 100–219) | 34,525 | 86.4% | 8.7% | 4.8% | **0.003%** (1) | 0 (and 0 desync) |
 | + command pulses on TMR (30,000 trials, seeds 100–219) | 34,562 | 86.3% | 8.9% | 4.8% | **0.007%** (2) | 0 |
+| + tile loader on TMR, second `pp_use` for postproc copy b (30,000 trials, seeds 100–219) | 34,613 | 86.2% | 9.1% | 4.8% | **0 of 30,000** | 0 (and 0 desync, 0 timeout) |
 
 - **First row:** 23 of the 30 silent errors were accumulator words.
 - **Second row:** accumulator parity turned them into detections (18 detected, 14 corrected, 0 silent).
@@ -136,7 +137,9 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
 
   Since fixed: the loader state is on TMR (`u_ld`). Copy b gets its own config register (`u_pp_use_b`, kept
   apart in synthesis), and the two copies' `relu` is compared too.
-- Each campaign since the eighth has found one or two silent errors, each time a different single control
+- **Fourteenth row: no silent errors, desyncs, timeouts or hangs in 30,000.** That bounds the silent rate below
+  about 0.01% (95% confidence). A 100,000-trial run (seeds 1000–1399) is next, for a tighter bound.
+- Each campaign from the eighth through the thirteenth found one or two silent errors, each time a different single control
   flop. The remaining rate is in the 0.003–0.007% range, against 3% at the start.
 - The last three rows ran on Brown's Oscar cluster, 16 Slurm tasks of 250 trials, about 5 minutes each.
 - **Corrected:** a flagged run with the right answer. That's a TMR repair, or a flip in a word that was rewritten before it mattered.
