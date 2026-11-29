@@ -66,12 +66,12 @@ What this says:
 
 ## Next
 
-2. **Throughput:**
+1. **Throughput:**
    - Keep the weights resident across batches; today the driver re-stores tiles for every 16 pixels.
    - Measure the firmware (C) path, not just the Python driver.
-3. **Pick the flight model:** pixel 48 × 48 (on-chip weights, fastest, 91.7%) vs. 3 × 3 128 × 64 × 32 (94.2%,
+2. **Pick the flight model:** pixel 48 × 48 (on-chip weights, fastest, 91.7%) vs. 3 × 3 128 × 64 × 32 (94.2%,
    106 tiles streamed). The cost of streaming is measured on the RTL next.
-4. **Hard cases:** accuracy on the dataset's snow/ice, thin-cloud and bright-desert tags. These are where
+3. **Hard cases:** accuracy on the dataset's snow/ice, thin-cloud and bright-desert tags. These are where
    CloudScout fell to 67%.
-5. **Bit-flip robustness:** flip stored weights as in `experiment.py` and measure accuracy, with and without the
+4. **Bit-flip robustness:** flip stored weights as in `experiment.py` and measure accuracy, with and without the
    `11` detection.
