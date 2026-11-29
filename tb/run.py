@@ -12,7 +12,7 @@ from cocotb_tools.runner import get_results, get_runner
 ROOT = Path(__file__).resolve().parents[1]
 RTL = ROOT / "rtl"
 
-# name -> (rtl sources, cocotb test module[, top, parameters])
+# name -> (rtl sources, cocotb test module[, top, parameters, defines])
 TESTS = {
     "mac_int8":      (["mac_int8.sv"], "test_pe"),
     "tmr_reg": (["tmr_reg.sv"], "test_tmr"),
@@ -32,7 +32,7 @@ TESTS = {
     "wrapper":       (["pe_ws_ternary.sv", "array_ternary.sv", "accum_buf.sv",
                        "postproc.sv", "tmr_reg.sv", "abft_check.sv", "core_ternary.sv", "wb_npu.sv",
                        "macros/sky130_sram_1kbyte_1rw1r_32x256_8.v", "npu_top.sv", "user_project_wrapper.v"],
-                      "test_wrapper", "user_project_wrapper"),
+                      "test_wrapper", "user_project_wrapper", {}, {"NPU_EXT_SRAM": 1}),
     "postproc":      (["postproc.sv"], "test_postproc"),              # P=1 (default)
     "postproc_p4":   (["postproc.sv"], "test_postproc", "postproc", {"P": 4}),
     "postproc_p16":  (["postproc.sv"], "test_postproc", "postproc", {"P": 16}),
@@ -45,6 +45,7 @@ for name in sys.argv[1:] or TESTS:
     sources, module, *rest = TESTS[name]
     top = rest[0] if rest else name
     params = rest[1] if len(rest) > 1 else {}
+    defines = rest[2] if len(rest) > 2 else {}
     runner = get_runner("icarus")
     build_dir = ROOT / "build" / "sim" / name
     runner.build(
@@ -52,6 +53,7 @@ for name in sys.argv[1:] or TESTS:
         hdl_toplevel=top,
         build_dir=build_dir,
         parameters=params,
+        defines=defines,
         timescale=("1ns", "1ps"),
         always=True,
     )

@@ -24,38 +24,6 @@
   "RUN_IRDROP_REPORT": false,
   "GRT_ALLOW_CONGESTION": true,
   "QUIT_ON_SYNTH_CHECKS": false,
-  "MACROS": {
-    "sky130_sram_1kbyte_1rw1r_32x256_8": {
-      "gds": [
-        "pdk_dir::libs.ref/sky130_sram_macros/gds/sky130_sram_1kbyte_1rw1r_32x256_8.gds"
-      ],
-      "lef": [
-        "pdk_dir::libs.ref/sky130_sram_macros/lef/sky130_sram_1kbyte_1rw1r_32x256_8.lef"
-      ],
-      "lib": {
-        "*": [
-          "pdk_dir::libs.ref/sky130_sram_macros/lib/sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib"
-        ]
-      },
-      "instances": {
-        "u_npu.u_wmem": {
-          "location": [
-            100,
-            100
-          ],
-          "orientation": "N"
-        }
-      },
-      "vh": [
-        "dir::../../rtl/macros/sky130_sram_1kbyte_1rw1r_32x256_8_bb.v"
-      ]
-    }
-  },
-  "PDN_MACRO_CONNECTIONS": [
-    "u_npu.u_wmem vccd1 vssd1 vccd1 vssd1"
-  ],
-  "FP_MACRO_HORIZONTAL_HALO": 20,
-  "FP_MACRO_VERTICAL_HALO": 20,
   "CTS_APPLY_NDR": "none",
   "STA_THREADS": 2,
   "DRT_THREADS": 2,
@@ -68,8 +36,8 @@
   "DIE_AREA": [
     0,
     0,
-    2200,
-    2200
+    2100,
+    2100
   ],
   "FP_PIN_ORDER_CFG": "dir::pin_order.cfg",
   "FP_PDN_MULTILAYER": false,
@@ -81,5 +49,8 @@
     "vssd1"
   ],
   "MAGIC_DEF_LABELS": false,
-  "//": "Caravel macro: see docs/progress.md (npu_top). Settings from caravel_user_project user_proj_example."
+  "//": "Caravel macro: see docs/progress.md (npu_top). Settings from caravel_user_project user_proj_example.",
+  "VERILOG_DEFINES": [
+    "NPU_EXT_SRAM"
+  ]
 }

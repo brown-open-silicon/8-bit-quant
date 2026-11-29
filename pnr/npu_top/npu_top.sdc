@@ -32,6 +32,14 @@ io_out {user_irq[*]} 0.7  0.7    ;# the template's user_irq number
 
 set_false_path -to [get_ports {la_data_out[*] io_out[*] io_oeb[*]}]
 
+# Weight SRAM ports (the SRAM is a separate macro beside this one, clocked from
+# wb_clk_i at the wrapper). Budgets from its liberty (TT, the only corner shipped):
+# inputs set up 0.10 ns before the rising edge; dout changes on the FALLING edge,
+# 0.34-0.48 ns after it, so read data arrives about half a cycle in. Margin for the
+# wire between the macros; the wrapper-level STA (both macros + wires) is the real check.
+io_out {sram_csb0 sram_web0 sram_wmask0[*] sram_addr0[*] sram_din0[*] sram_csb1 sram_addr1[*]} 1.5 0.0
+io_in  {sram_dout0[*] sram_dout1[*]} 13.5 12.5
+
 set_driving_cell -lib_cell sky130_fd_sc_hd__inv_2 -pin Y [all_inputs]
 set_load 0.19 [all_outputs]
 set_max_transition 1.5 [current_design]

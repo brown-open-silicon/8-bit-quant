@@ -12,6 +12,9 @@
 // stb/cyc are gated so wb_npu only ever sees its own addresses: wb_npu ignores
 // address bits above [10] and would otherwise answer at every alias.
 //
+// The weight SRAM is a separate macro next to this one in the wrapper (see wb_npu,
+// NPU_EXT_SRAM, which this macro is built with); its ports pass straight through.
+//
 // IRQs: user_irq[0] = NPU error/overflow. GPIOs: all inputs (io_oeb = 1), outputs 0.
 // la_data_in, la_oenb, io_in, analog_io and user_clock2 are unused, so they have no
 // pins here (the wrapper leaves them unconnected).
@@ -35,7 +38,17 @@ module npu_top #(
     output logic [127:0]      la_data_out,
     output logic [IO_PADS-1:0] io_out,
     output logic [IO_PADS-1:0] io_oeb,
-    output logic [2:0]        user_irq
+    output logic [2:0]        user_irq,
+    // weight SRAM (sky130_sram_1kbyte_1rw1r_32x256_8 in the wrapper)
+    output logic              sram_csb0,
+    output logic              sram_web0,
+    output logic [3:0]        sram_wmask0,
+    output logic [7:0]        sram_addr0,
+    output logic [31:0]       sram_din0,
+    input  logic [31:0]       sram_dout0,
+    output logic              sram_csb1,
+    output logic [7:0]        sram_addr1,
+    input  logic [31:0]       sram_dout1
 );
     // ---- address decode
     logic acc, npu_sel;
@@ -46,10 +59,6 @@ module npu_top #(
     logic        npu_ack, npu_irq;
     logic [31:0] npu_dat;
     wb_npu u_npu (
-`ifdef USE_POWER_PINS
-        .vccd1     (vccd1),     // the SRAM macro inside needs them
-        .vssd1     (vssd1),
-`endif
         .wb_clk_i  (wb_clk_i),
         .wb_rst_i  (wb_rst_i),
         .wbs_stb_i (wbs_stb_i && npu_sel),
@@ -60,7 +69,9 @@ module npu_top #(
         .wbs_adr_i (wbs_adr_i),
         .wbs_ack_o (npu_ack),
         .wbs_dat_o (npu_dat),
-        .irq       (npu_irq)
+        .irq       (npu_irq),
+        .sram_csb0, .sram_web0, .sram_wmask0, .sram_addr0, .sram_din0, .sram_dout0,
+        .sram_csb1, .sram_addr1, .sram_dout1
     );
 
     // ---- default slave: every other address acks one cycle later and reads 0,

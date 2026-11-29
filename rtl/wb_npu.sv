@@ -68,6 +68,20 @@ module wb_npu #(
     output logic        wbs_ack_o,
     output logic [31:0] wbs_dat_o,
     output logic        irq          // err or ovf (bit flip / overflow seen)
+`ifdef NPU_EXT_SRAM
+    // The weight SRAM sits outside, as its own macro in Caravel's wrapper (a macro
+    // inside our macro can't be powered: the wrapper owns met5, and the SRAM's power
+    // pins are on met3/met4 under its own blockages). Clocks: both ports on wb_clk_i.
+   ,output logic        sram_csb0,
+    output logic        sram_web0,
+    output logic [3:0]  sram_wmask0,
+    output logic [7:0]  sram_addr0,
+    output logic [31:0] sram_din0,
+    input  logic [31:0] sram_dout0,
+    output logic        sram_csb1,
+    output logic [7:0]  sram_addr1,
+    input  logic [31:0] sram_dout1
+`endif
 );
     localparam logic [31:0] ID = 32'h4E50_5531;
 
@@ -149,6 +163,17 @@ module wb_npu #(
     logic [31:0] mem_dout0, mem_dout1;
     assign loading = ld_run | ld_v;
 
+`ifdef NPU_EXT_SRAM
+    assign sram_csb0   = !(req && mem_sel);
+    assign sram_web0   = !we_q;
+    assign sram_wmask0 = sel_q;
+    assign sram_addr0  = adr_q[9:2];
+    assign sram_din0   = dat_q;
+    assign mem_dout0   = sram_dout0;
+    assign sram_csb1   = !ld_run;
+    assign sram_addr1  = {ld_tile, ld_k};
+    assign mem_dout1   = sram_dout1;
+`else
     sky130_sram_1kbyte_1rw1r_32x256_8
 `ifndef SYNTHESIS
         #(.VERBOSE(0))
@@ -161,6 +186,7 @@ module wb_npu #(
         .addr0 (adr_q[9:2]), .din0 (dat_q), .dout0 (mem_dout0),
         .clk1 (clk), .csb1 (!ld_run), .addr1 ({ld_tile, ld_k}), .dout1 (mem_dout1)
     );
+`endif
 
     // convery belt. When CPU writes W_TILE = t, this block streams 16 weight rows from the SRAM into the array. one row per cycle w/0 the CPU doing 16 seperate writes.
     // ld_run: the belt is moving

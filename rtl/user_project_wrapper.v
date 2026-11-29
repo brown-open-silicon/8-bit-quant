@@ -4,8 +4,9 @@
 // (verilog/rtl/user_project_wrapper.v): Wishbone slave, 128 logic-analyzer bits,
 // MPRJ_IO_PADS GPIOs, analog_io, user_clock2, user_irq[2:0], power pins.
 //
-// It holds one instance, npu_top (rtl/npu_top.sv): the NPU, the address decode,
-// the default slave and the tie-offs. The address plan is documented there.
+// It holds two macros and wires: npu_top (rtl/npu_top.sv: the NPU, the address
+// decode, the default slave and the tie-offs; the address plan is documented there)
+// and the weight SRAM. Build with NPU_EXT_SRAM defined (wb_npu leaves the SRAM out).
 `default_nettype none
 `ifndef MPRJ_IO_PADS
 `define MPRJ_IO_PADS 38
@@ -59,6 +60,11 @@ module user_project_wrapper #(
     // User maskable interrupt signals
     output wire [2:0] user_irq
 );
+    wire        sram_csb0, sram_web0, sram_csb1;
+    wire [3:0]  sram_wmask0;
+    wire [7:0]  sram_addr0, sram_addr1;
+    wire [31:0] sram_din0, sram_dout0, sram_dout1;
+
     // Everything with logic is inside npu_top (Caravel hardens this wrapper
     // elaborate-only: macro instances and wires, no standard cells).
     npu_top #(.IO_PADS(`MPRJ_IO_PADS)) mprj (
@@ -79,7 +85,27 @@ module user_project_wrapper #(
         .la_data_out (la_data_out),
         .io_out      (io_out),
         .io_oeb      (io_oeb),
-        .user_irq    (user_irq)
+        .user_irq    (user_irq),
+        .sram_csb0   (sram_csb0),
+        .sram_web0   (sram_web0),
+        .sram_wmask0 (sram_wmask0),
+        .sram_addr0  (sram_addr0),
+        .sram_din0   (sram_din0),
+        .sram_dout0  (sram_dout0),
+        .sram_csb1   (sram_csb1),
+        .sram_addr1  (sram_addr1),
+        .sram_dout1  (sram_dout1)
+    );
+
+    // the weight SRAM, a macro of its own (port 0: bus, port 1: tile stream)
+    sky130_sram_1kbyte_1rw1r_32x256_8 u_wmem (
+`ifdef USE_POWER_PINS
+        .vccd1  (vccd1),
+        .vssd1  (vssd1),
+`endif
+        .clk0   (wb_clk_i), .csb0 (sram_csb0), .web0 (sram_web0), .wmask0 (sram_wmask0),
+        .addr0  (sram_addr0), .din0 (sram_din0), .dout0 (sram_dout0),
+        .clk1   (wb_clk_i), .csb1 (sram_csb1), .addr1 (sram_addr1), .dout1 (sram_dout1)
     );
 endmodule
 `default_nettype wire
