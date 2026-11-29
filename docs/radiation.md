@@ -145,6 +145,8 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
   half-word with fresh, matching parity, or drops the enable, losing the write. Parity can't see either.
   Since fixed: `bias_en` must be one-hot while `bias_pend` is set, and any single flip breaks that. It's reported
   as a BIAS error (`STATUS[6]`, reload BIAS), and `test_wb.bias_parity` covers both cases.
+  - Checked with 1,000 trials on `bias_en` alone (`FI_SITE=bias_en`, seeds 2000–2003): 0 silent, 26 flagged,
+    974 masked (the enable is only live during BIAS writes).
 - Each campaign from the eighth through the thirteenth found one or two silent errors, each time a different single control
   flop. The remaining rate is in the 0.003–0.007% range, against 3% at the start.
 - The last rows ran on Brown's Oscar cluster as Slurm arrays of 250-trial tasks, about 5 minutes each.
