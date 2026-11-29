@@ -101,8 +101,11 @@ def sites():
         add("accumulator", f"u_core.u_acc.g_lane[{n}].bpar1", 1)
     for name, w in [("v1", 1), ("a1", 4), ("rd_vec", 512), ("rd_valid", 1), ("ovf", 1)]:
         add("accumulator", f"u_core.u_acc.{name}", w)
-    for name, w in [("acc_q", 512), ("g", 4), ("g0", 4), ("g1", 4), ("g2", 4), ("run", 1),
-                    ("v0", 1), ("v1", 1), ("v2", 1), ("out_valid", 1), ("wide_vec", 512),
+    for c in "ab":
+        for name, w in [("g", 4), ("g0", 4), ("g1", 4), ("g2", 4), ("run", 1),
+                        ("v0", 1), ("v1", 1), ("v2", 1), ("out_valid", 1)]:
+            add("postproc", f"u_core.u_pp.u_ctl_{c}.{name}", w)
+    for name, w in [("acc_q", 512), ("wide_vec", 512),
                     ("q_vec", 128), ("acc_qp", 16), ("wide_par", 16), ("q_par", 16),
                     ("perr", 1), ("g_lane[0].ap0", 1)] + [
                     (f"g_lane[0].u_{c}.{r}", w) for c in "ab"

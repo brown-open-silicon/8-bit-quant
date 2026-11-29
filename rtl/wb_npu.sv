@@ -92,7 +92,9 @@ module wb_npu #(
     assign adr_bad = req && ((^{adr_q[10:2], we_q}) != adr_par);
     // same for the write data: parity taken at the pins, checked when the write runs
     logic       dat_par, dat_bad;
-    assign dat_bad = req && we_q && ((^dat_q) != dat_par);
+    // checked when the write runs, and again in cycle 3 of a BIAS write, which loads
+    // BIAS from dat_q a cycle later (a flip in between was silent: fault campaign 6)
+    assign dat_bad = ((req && we_q) || bias_pend) && ((^dat_q) != dat_par);
     logic       in_valid;
     assign mem_sel = adr_q[10];       // 0x400..0x7FF -> weight SRAM
     assign widx    = adr_q[8:2];

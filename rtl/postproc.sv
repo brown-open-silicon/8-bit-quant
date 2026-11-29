@@ -60,30 +60,24 @@ module postproc #(
     localparam int GW  = (G > 1) ? $clog2(G) : 1;
     localparam int S_W = ACC_W + M_W + 2;         // product + bias + rounding headroom
 
-    // ---- sequencing: group g enters stage 0, g0 in stage 1, g1 in stage 2, g2 in stage 3
+    // ---- sequencing: group g enters stage 0, g0 in stage 1, g1 in stage 2, g2 in stage 3.
+    // Two copies (pp_ctrl), compared every cycle: a flipped valid or group counter
+    // would skip a lane or store one twice, leaving a stale result that both datapath
+    // copies agree on (fault campaign 6).
     logic [ACC_W*N-1:0] acc_q;
     logic [N-1:0]       acc_qp;                   // parity of each acc_q lane, taken at capture
     logic [GW-1:0]      g, g0, g1, g2;
     logic               run, v0, v1, v2;
+    logic [4*GW+4:0]    ctl_a, ctl_b;
+    pp_ctrl #(.G(G), .GW(GW)) u_ctl_a (.clk, .rst_n, .in_valid, .ctl (ctl_a));
+    pp_ctrl #(.G(G), .GW(GW)) u_ctl_b (.clk, .rst_n, .in_valid, .ctl (ctl_b));
+    assign {out_valid, v2, v1, v0, run, g2, g1, g0, g} = ctl_a;
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            acc_q <= '0; acc_qp <= '0; g <= '0; g0 <= '0; g1 <= '0; g2 <= '0;
-            run <= 1'b0; v0 <= 1'b0; v1 <= 1'b0; v2 <= 1'b0; out_valid <= 1'b0;
-        end else begin
-            out_valid <= v2 && (g2 == GW'(G - 1));
-            v2 <= v1;
-            g2 <= g1;
-            v1 <= v0;
-            g1 <= g0;
-            v0 <= run;
-            g0 <= g;
-            if (in_valid) begin
-                acc_q <= in_vec; g <= '0; run <= 1'b1;
-                for (int n = 0; n < N; n++) acc_qp[n] <= ^in_vec[ACC_W*n +: ACC_W];
-            end else if (run) begin
-                if (g == GW'(G - 1)) run <= 1'b0;
-                else                 g   <= g + 1'b1;
-            end
+            acc_q <= '0; acc_qp <= '0;
+        end else if (in_valid) begin
+            acc_q <= in_vec;
+            for (int n = 0; n < N; n++) acc_qp[n] <= ^in_vec[ACC_W*n +: ACC_W];
         end
     end
     assign busy = run | v0 | v1 | v2;
@@ -95,7 +89,7 @@ module postproc #(
     logic [P-1:0] lane_bad;
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) perr <= 1'b0;
-        else        perr <= |lane_bad;
+        else        perr <= (|lane_bad) || (ctl_a != ctl_b);
     end
 
     genvar p;
@@ -191,4 +185,41 @@ module pp_lane #(
         if (!rst_n) y2 <= '0;
         else        y2 <= (s1 + rnd) >>> sh;
     end
+endmodule
+
+// postproc sequencing, one copy (kept apart in synthesis like pp_lane).
+// ctl = {out_valid, v2, v1, v0, run, g2, g1, g0, g}
+(* keep_hierarchy *)
+module pp_ctrl #(
+    parameter int G  = 16,
+    parameter int GW = 4
+) (
+    input  logic          clk,
+    input  logic          rst_n,
+    input  logic          in_valid,
+    output logic [4*GW+4:0] ctl
+);
+    logic [GW-1:0] g, g0, g1, g2;
+    logic          run, v0, v1, v2, out_valid;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            g <= '0; g0 <= '0; g1 <= '0; g2 <= '0;
+            run <= 1'b0; v0 <= 1'b0; v1 <= 1'b0; v2 <= 1'b0; out_valid <= 1'b0;
+        end else begin
+            out_valid <= v2 && (g2 == GW'(G - 1));
+            v2 <= v1;
+            g2 <= g1;
+            v1 <= v0;
+            g1 <= g0;
+            v0 <= run;
+            g0 <= g;
+            if (in_valid) begin
+                g <= '0; run <= 1'b1;
+            end else if (run) begin
+                if (g == GW'(G - 1)) run <= 1'b0;
+                else                 g   <= g + 1'b1;
+            end
+        end
+    end
+    assign ctl = {out_valid, v2, v1, v0, run, g2, g1, g0, g};
 endmodule

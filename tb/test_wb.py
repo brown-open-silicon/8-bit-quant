@@ -326,6 +326,8 @@ async def result_check(dut):
 
     # copy b only: the outputs stay right, the compare catches it
     await check("copy b y2", strike_when(pp.v2, ["g_lane", 0, "u_b", "y2"], 5))
+    # a valid bit in one control copy: that lane would be skipped (stale result)
+    await check("control v1", strike_when(pp.u_ctl_a.v1, ["u_ctl_a", "v1"], 0))
     # the captured row feeds both copies: only its parity can see this
     got = await check("acc_q", strike_when(pp.run, ["acc_q"], 32 * 15 + 3))
     assert got != want, "the acc_q flip should have changed lane 15"
