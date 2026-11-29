@@ -364,6 +364,12 @@ module wb_npu #(
         end
     endgenerate
 
+    // ---- bias_en must be one-hot while the write runs (fault campaign 15: one flip in
+    // the one live cycle either wrote a second half-word with fresh, matching parity,
+    // or dropped the write; parity can't see either). Any single flip breaks one-hot.
+    logic ben_bad;
+    assign ben_bad = bias_pend && ((bias_en == '0) || ((bias_en & (bias_en - 1'b1)) != '0));
+
     logic tag_tmr_err;
     logic acc_perr, acc_err;
     logic bus_err;
@@ -379,7 +385,7 @@ module wb_npu #(
             acc_err  <= acc_perr | (acc_err & !err_clear);
             arr_err  <= arr_perr | av_bad | (arr_err & !err_clear);
             cfg_err  <= cfg_tmr_err | (cfg_err  & !err_clear);
-            bias_err <= (|bias_bad) | (bias_err & !err_clear);
+            bias_err <= (|bias_bad) | ben_bad | (bias_err & !err_clear);
         end
     end
 
@@ -412,7 +418,7 @@ module wb_npu #(
     // stays high, like an unrepaired parity error, counts once), saturate at 255
     logic [31:0] errcnt;
     logic [3:0]  ev, ev_q;
-    assign ev = {tag_tmr_err | hs_err | rl_err | cmd_err | ld_err, wmem_bad | (|bias_bad) | acc_perr | arr_perr | av_bad | pp_perr | res_bad, cfg_tmr_err, w_err};
+    assign ev = {tag_tmr_err | hs_err | rl_err | cmd_err | ld_err, wmem_bad | (|bias_bad) | ben_bad | acc_perr | arr_perr | av_bad | pp_perr | res_bad, cfg_tmr_err, w_err};
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             errcnt <= '0; ev_q <= '0;

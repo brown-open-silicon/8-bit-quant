@@ -78,6 +78,7 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
 | + reset synchronizer, `res_ready`/`ld_v` TMR, checksum pipeline stage (30,000 trials, seeds 100–219) | 34,525 | 86.4% | 8.7% | 4.8% | **0.003%** (1) | 0 (and 0 desync) |
 | + command pulses on TMR (30,000 trials, seeds 100–219) | 34,562 | 86.3% | 8.9% | 4.8% | **0.007%** (2) | 0 |
 | + tile loader on TMR, second `pp_use` for postproc copy b (30,000 trials, seeds 100–219) | 34,613 | 86.2% | 9.1% | 4.8% | **0 of 30,000** | 0 (and 0 desync, 0 timeout) |
+| same design, 100,000 trials (seeds 1000–1399) | 34,613 | 86.2% | 8.9% | 4.8% | **0.001%** (1) | 0 (and 0 desync, 0 timeout) |
 
 - **First row:** 23 of the 30 silent errors were accumulator words.
 - **Second row:** accumulator parity turned them into detections (18 detected, 14 corrected, 0 silent).
@@ -139,9 +140,14 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
   apart in synthesis), and the two copies' `relu` is compared too.
 - **Fourteenth row: no silent errors, desyncs, timeouts or hangs in 30,000.** That bounds the silent rate below
   about 0.01% (95% confidence). A 100,000-trial run (seeds 1000–1399) is next, for a tighter bound.
+- **Fifteenth row, 1 silent error in 100,000, in `bias_en`:** the BIAS write's one-hot enable, live for one
+  cycle between decode and write. A flip there either adds a second enable, writing `dat_q` into another
+  half-word with fresh, matching parity, or drops the enable, losing the write. Parity can't see either.
+  Since fixed: `bias_en` must be one-hot while `bias_pend` is set, and any single flip breaks that. It's reported
+  as a BIAS error (`STATUS[6]`, reload BIAS), and `test_wb.bias_parity` covers both cases.
 - Each campaign from the eighth through the thirteenth found one or two silent errors, each time a different single control
   flop. The remaining rate is in the 0.003–0.007% range, against 3% at the start.
-- The last three rows ran on Brown's Oscar cluster, 16 Slurm tasks of 250 trials, about 5 minutes each.
+- The last rows ran on Brown's Oscar cluster as Slurm arrays of 250-trial tasks, about 5 minutes each.
 - **Corrected:** a flagged run with the right answer. That's a TMR repair, or a flip in a word that was rewritten before it mattered.
 
 ## Build order

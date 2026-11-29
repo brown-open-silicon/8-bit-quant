@@ -15,6 +15,7 @@ copies. Each trial lands in one bucket:
   hang         the bus itself stopped answering
 
   FI_TRIALS=500 python3 tb/run.py fault     # campaign size (default 40)
+  FI_SITE=bias_en python3 tb/run.py fault   # strike only sites whose path contains this
   FI_SEED=1 ...                              # different random draw
 Writes build/fault_results.json with every trial.
 """
@@ -189,6 +190,10 @@ async def fault_campaign(dut):
         except Exception as e:
             bad.append(f"{path}: {e}")
     assert not bad, "unknown fault sites:\n" + "\n".join(bad[:20])
+    only = os.environ.get("FI_SITE")             # e.g. FI_SITE=bias_en: strike only matching sites
+    if only:
+        S = [s for s in S if only in s[0]]
+        assert S, f"no fault site matches FI_SITE={only}"
     weights = [w for _, w, _ in S]
     total_bits = sum(weights)
     buckets = {k: 0 for k in ("masked", "detected", "corrected", "SDC", "desync", "timeout", "hang")}

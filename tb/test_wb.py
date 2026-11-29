@@ -9,7 +9,8 @@
                      and fewer bus accesses than (2).
 6. sram_bitflip:     a flip inside the SRAM is caught when the tile streams in.
 7. ppcfg_tmr_flip:   a flip in one PP_CFG copy is outvoted, repaired, and reported.
-8. bias_parity:      a flip in a BIAS register is caught by parity until BIAS is rewritten.
+8. bias_parity:      a flip in a BIAS register is caught by parity until BIAS is rewritten;
+                     a flip in the one-hot write enable is caught too.
 9. wmem_parity:      a 00 -> 01 flip in the SRAM (which the 11 code can't see) is caught by
                      byte parity on the tile stream and on a bus read; byte-masked writes
                      keep parity right.
@@ -183,6 +184,22 @@ async def bias_parity(dut):
     await npu.write(BIAS + 8 * 9 + 4, ((b + 9) >> 32) & 0xFFFF)   # firmware reloads the word
     await npu.write(CTRL, 1)
     assert await npu.read(STATUS) & (ERR | BIAS_ERR) == 0
+    # a flip in the one-hot write enable during its one live cycle: an extra enable
+    # (would write a second half-word) or the lost one (would drop the write)
+    for bit in (5, 18):                          # 18 = lane 9 low, the slot being written
+        async def strike(bit=bit):
+            while dut.bias_pend.value != 1:
+                await FallingEdge(dut.wb_clk_i)
+            dut.bias_en.value = int(dut.bias_en.value) ^ (1 << bit)
+        cocotb.start_soon(strike())
+        await npu.write(BIAS + 8 * 9, (b + 9) & 0xFFFFFFFF)
+        st = await npu.read(STATUS)
+        assert st & ERR and st & BIAS_ERR, f"bias_en bit {bit}: STATUS = {st:#x}"
+        for lane in range(16):                   # firmware reloads BIAS
+            await npu.write(BIAS + 8 * lane, (b + lane) & 0xFFFFFFFF)
+            await npu.write(BIAS + 8 * lane + 4, ((b + lane) >> 32) & 0xFFFF)
+        await npu.write(CTRL, 1)
+        assert await npu.read(STATUS) & (ERR | BIAS_ERR) == 0
 
 
 @cocotb.test()
