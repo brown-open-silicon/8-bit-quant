@@ -64,6 +64,44 @@ What this says:
 - 713 cycles per pixel at 40 MHz is 17.8 µs per pixel, about 19 s for a 1022 × 1022 subscene.
 - Most of that is the CPU writing inputs and reading results over the bus, not compute.
 
+## Hard cases and bit flips
+
+`quant/cloud_analysis.py` (GPU, one seed). Both models are scored by the dataset's scene tags, cloud vs. not, on
+the 102 test scenes.
+
+| Tag (test scenes) | pixel 48 × 48 | 3 × 3 64 × 32 |
+|---|---|---|
+| all | 91.7% | 93.0% |
+| snow/ice (23) | 87.1% | 87.8% |
+| open water (26) | 86.4% | 89.8% |
+| thin cloud (43) | 87.7% | 88.2% |
+| isolated cloud (36) | 89.0% | 88.9% |
+| hills/mountains (12) | 90.5% | 92.0% |
+| forest/jungle (17) | 93.9% | 93.4% |
+| desert/barren (18) | 95.5% | 96.0% |
+| urban (8) | 96.7% | 97.3% |
+
+- **The weak spots are snow, water and thin cloud.** Snow and cloud are both bright; thin cloud over water is
+  faint.
+  - CloudScout's 67% was on its own 24-image hard set, so the numbers aren't directly comparable.
+  - Snow vs. cloud is what the SWIR bands (B11, B12) separate. The models already see them, so more capacity, or
+    a feature like NDSI, is the next thing to try.
+- **Bright desert is fine.** 96%.
+
+**Weight bit flips** (each stored bit flips with probability p, 5 trials, pixel 48 × 48):
+
+| p (per bit) | with `11` read as 0 (the chip) | without |
+|---|---|---|
+| 1e-4 | 91.7% | 91.7% |
+| 1e-3 | 91.8% | 91.8% |
+| 1e-2 | 90.6% | 91.5% |
+| 3e-2 | 87.7% | 80.9% |
+
+- **No loss below 1e-3.** That's about a million times the expected orbital upset rate
+  ([research.md](research.md)), before the SRAM's parity catches anything.
+- **Detection only matters at extreme rates.** At 3e-2, reading `11` as 0 is worth 7 points. At 1e-2 the two are
+  within trial noise (5 trials).
+
 ## Next
 
 1. **Throughput:**
@@ -71,7 +109,4 @@ What this says:
    - Measure the firmware (C) path, not just the Python driver.
 2. **Pick the flight model:** pixel 48 × 48 (on-chip weights, fastest, 91.7%) vs. 3 × 3 128 × 64 × 32 (94.2%,
    106 tiles streamed). The cost of streaming is measured on the RTL next.
-3. **Hard cases:** accuracy on the dataset's snow/ice, thin-cloud and bright-desert tags. These are where
-   CloudScout fell to 67%.
-4. **Bit-flip robustness:** flip stored weights as in `experiment.py` and measure accuracy, with and without the
-   `11` detection.
+3. **Snow and water:** try NDSI-like inputs, or more capacity, for the 87% cases above.
