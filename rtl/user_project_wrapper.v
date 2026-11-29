@@ -67,7 +67,9 @@ module user_project_wrapper #(
 
     // Everything with logic is inside npu_top (Caravel hardens this wrapper
     // elaborate-only: macro instances and wires, no standard cells).
-    npu_top #(.IO_PADS(`MPRJ_IO_PADS)) mprj (
+    // npu_top is a hardened macro here (no parameters on its netlist); its IO_PADS
+    // default is 38 = MPRJ_IO_PADS
+    npu_top mprj (
 `ifdef USE_POWER_PINS
         .vccd1       (vccd1),
         .vssd1       (vssd1),
