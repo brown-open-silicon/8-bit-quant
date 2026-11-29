@@ -75,6 +75,7 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
 | same design, 30,000 trials (seeds 100–219) | 34,284 | 86.3% | 8.7% | 5.0% | **0.01%** (3) | 0 |
 | + BIAS write-data re-check, postproc sequencing in two copies (30,000 trials, seeds 100–219) | 34,305 | 86.2% | 8.9% | 4.9% | **0.003%** (1) | 0 |
 | + accumulator write-row parity (30,000 trials, seeds 100–219; see note) | 34,306 / 34,521 | 86.4% | 8.7% | 4.9% | **0.003%** (1, + 1 desync) | 0 |
+| + reset synchronizer, `res_ready`/`ld_v` TMR, checksum pipeline stage (30,000 trials, seeds 100–219) | 34,525 | 86.4% | 8.7% | 4.8% | **0.003%** (1) | 0 (and 0 desync) |
 
 - **First row:** 23 of the 30 silent errors were accumulator words.
 - **Second row:** accumulator parity turned them into detections (18 detected, 14 corrected, 0 silent).
@@ -121,6 +122,13 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
   - **1 desync, in `ld_v`:** a stray "SRAM row arrives" loaded an unread SRAM word into the array as weights.
     In simulation that word is X; in silicon it's a random row that byte parity usually catches.
   - Since fixed: both are on TMR (`u_rl`), reported with the other TMR repairs (`STATUS[8]`).
+- **Twelfth row, 1 silent error, in `in_valid`** (the PUSH pulse): a stray PUSH added the stale `A_VEC` into an
+  accumulator row. The other command pulses have the same weakness:
+  - a stray `W_LOAD` reloads a PE row from stale `W_DATA`, which the checksum can't see because its row sums
+    follow the same pulse;
+  - a stray `READ` re-runs postproc.
+
+  Since fixed: all five pulses and their arguments (18 bits) are on TMR (`u_cmd`).
 - The last three rows ran on Brown's Oscar cluster, 16 Slurm tasks of 250 trials, about 5 minutes each.
 - **Corrected:** a flagged run with the right answer. That's a TMR repair, or a flip in a word that was rewritten before it mattered.
 

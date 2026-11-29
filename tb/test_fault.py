@@ -50,8 +50,7 @@ def sites():
                     ("wbs_dat_o", 32), ("ld_run", 1),
                     ("ld_tile", 4), ("ld_k", 4), ("ld_kd", 4), ("wp_go", 1), ("wp_row", 8),
                     ("wp_mask", 4), ("wp_bits", 4), ("pexp0", 4), ("pexp1", 4),
-                    ("w_load", 1), ("in_valid", 1), ("rd_en", 1), ("err_clear", 1),
-                    ("w_row", 4), ("in_addr", 4), ("rd_addr", 4), ("in_first", 1),
+
                     ("rd_misc", 32), ("rd_wide", 32), ("rd_bias", 32), ("rd_grp", 2),
                     ("cfg_err", 1), ("bias_err", 1), ("wmem_err", 1),
                     ("tag_err", 1), ("acc_err", 1), ("bus_err", 1), ("arr_err", 1), ("adr_par", 1), ("dat_par", 1), ("av_par", 4), ("pp_use", 25),
@@ -67,6 +66,7 @@ def sites():
         add("bus/ctrl", f"u_hs.u{c}.r", 4)          # ack, bias_pend, rd_pend, mem_pend
     for c in "abc":
         add("bus/ctrl", f"u_rl.u{c}.r", 2)          # res_ready, ld_v
+        add("bus/ctrl", f"u_cmd.u{c}.r", 18)        # command pulses + arguments
     for c in "abc":
         add("bus/ctrl", f"u_rst.u{c}.s1", 1)
         add("bus/ctrl", f"u_rst.u{c}.q", 1)

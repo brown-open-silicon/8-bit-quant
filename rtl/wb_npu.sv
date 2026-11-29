@@ -279,25 +279,41 @@ module wb_npu #(
     // Firmware rewrites BIAS for every 16-output group, so reload is the fix.)
     logic [2*N-1:0]     bias_par;
 
+    // ---- command pulses and their arguments, on TMR (fault campaign 9): a stray PUSH
+    // added the stale A_VEC into an accumulator row, a stray W_LOAD reloaded a PE row
+    // from stale W_DATA (the checksum follows the same pulse, so it can't see that),
+    // and a stray READ re-ran postproc. Pulses last one cycle; arguments hold.
+    logic       w_load_d, in_valid_d, rd_en_d, err_clear_d, cnt_clear_d, in_first_d;
+    logic [3:0] w_row_d, in_addr_d, rd_addr_d;
+    logic       cmd_err;
+    always_comb begin
+        {w_load_d, in_valid_d, rd_en_d, err_clear_d, cnt_clear_d} = '0;
+        {w_row_d, in_addr_d, rd_addr_d, in_first_d} = {w_row, in_addr, rd_addr, in_first};
+        if (wr)
+            case (widx)
+                7'h02: begin err_clear_d = dat_q[0]; cnt_clear_d = dat_q[1]; end
+                7'h04: begin w_load_d = 1'b1; w_row_d = dat_q[3:0]; end
+                7'h09: begin in_valid_d = 1'b1; in_addr_d = dat_q[3:0]; in_first_d = dat_q[4]; end
+                7'h0B: begin rd_en_d = 1'b1; rd_addr_d = dat_q[3:0]; end
+                default: ;
+            endcase
+    end
+    tmr_reg #(.W(18)) u_cmd (.clk, .rst_n, .we (1'b1),
+        .d ({w_load_d, in_valid_d, rd_en_d, err_clear_d, cnt_clear_d, w_row_d, in_addr_d, rd_addr_d, in_first_d}),
+        .q ({w_load,   in_valid,   rd_en,   err_clear,   cnt_clear,   w_row,   in_addr,   rd_addr,   in_first}),
+        .err (cmd_err));
+
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             w_data <= '0; a_vec <= '0; av_par <= '0; bias <= '0; bias_par <= '0;
-            {w_load, in_valid, rd_en, err_clear, cnt_clear} <= '0;
-            {w_row, in_addr, rd_addr, in_first} <= '0;
             bias_en <= '0;
         end else begin
-            {w_load, in_valid, rd_en, err_clear, cnt_clear} <= '0;
             if (wr) begin
                 case (widx)
-                    7'h02: begin err_clear <= dat_q[0]; cnt_clear <= dat_q[1]; end
                     7'h03: w_data    <= dat_q;
-                    7'h04: begin w_load <= 1'b1; w_row <= dat_q[3:0]; end
                     7'h05, 7'h06, 7'h07, 7'h08:
                     begin  a_vec[32*(widx-7'h05) +: 32] <= dat_q;
                            av_par[widx-7'h05]          <= dat_par; end
-                    7'h09: begin in_valid <= 1'b1; in_addr <= dat_q[3:0];
-                                 in_first <= dat_q[4]; end
-                    7'h0B: begin rd_en <= 1'b1; rd_addr <= dat_q[3:0]; end
                     default: ;
                 endcase
             end
@@ -354,7 +370,7 @@ module wb_npu #(
             cfg_err <= 1'b0; bias_err <= 1'b0; wmem_err <= 1'b0; tag_err <= 1'b0; acc_err <= 1'b0; bus_err <= 1'b0; arr_err <= 1'b0;
         end else begin
             wmem_err <= wmem_bad | (wmem_err & !err_clear);
-            tag_err  <= tag_tmr_err | hs_err | rl_err | (tag_err & !err_clear);
+            tag_err  <= tag_tmr_err | hs_err | rl_err | cmd_err | (tag_err & !err_clear);
             bus_err  <= adr_bad | dat_bad | (bus_err & !err_clear);
             acc_err  <= acc_perr | (acc_err & !err_clear);
             arr_err  <= arr_perr | av_bad | (arr_err & !err_clear);
@@ -391,7 +407,7 @@ module wb_npu #(
     // stays high, like an unrepaired parity error, counts once), saturate at 255
     logic [31:0] errcnt;
     logic [3:0]  ev, ev_q;
-    assign ev = {tag_tmr_err | hs_err | rl_err, wmem_bad | (|bias_bad) | acc_perr | arr_perr | av_bad | pp_perr | res_bad, cfg_tmr_err, w_err};
+    assign ev = {tag_tmr_err | hs_err | rl_err | cmd_err, wmem_bad | (|bias_bad) | acc_perr | arr_perr | av_bad | pp_perr | res_bad, cfg_tmr_err, w_err};
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             errcnt <= '0; ev_q <= '0;
