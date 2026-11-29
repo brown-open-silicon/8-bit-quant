@@ -127,6 +127,17 @@ combinations. The `+idx` feature code stays in `s2cloud.py` for reference.
 - **The teacher at weight 0.8 adds about 0.1–0.2**, within noise, though the seeds agree more closely.
 - **The 42-tile ternary model now matches its float teacher.**
 
+**80 epochs** (3 seeds; this run's float teacher scored 94.1%):
+
+| Student (ternary) | 80 epochs | 80 epochs, teacher weight 0.8 |
+|---|---|---|
+| pixel 48 × 48 (15 tiles, on chip) | 92.8 ± 0.2% | **93.0 ± 0.1%** |
+| 3 × 3 64 × 32 (42 tiles) | 93.9 ± 0.1% | **94.2 ± 0.3%** |
+
+**Flight recipe:** 80 epochs, distilled from the float 3 × 3 teacher at weight 0.8 (`cloud_distill.py --export`).
+- **The on-chip model reaches 93.0%.** That's 0.4 points behind its float version, and above CloudScout's 92%.
+- **The 42-tile model matches the best float model** at 94.2%.
+
 ## Next
 
 1. **Throughput:** the C firmware (`firmware/cloud_mask.c`, `test_firmware.firmware_cloud_mask`) runs the
@@ -134,6 +145,6 @@ combinations. The `+idx` feature code stays in `s2cloud.py` for reference.
    17 s per subscene. Re-sending the weights every batch costs 690 cycles per pixel.
    - Almost all of it is bus traffic: activations written to `A_VEC` and read back between layers.
    - The next step is hardware: let one layer's int8 outputs feed the next layer's inputs on chip.
-2. **Pick the flight model:** pixel 48 × 48 (on-chip weights, fastest, 91.7%) vs. 3 × 3 128 × 64 × 32 (94.2%,
-   106 tiles streamed). The cost of streaming is measured on the RTL next.
+2. **Pick the flight model:** pixel 48 × 48 (on-chip weights, fastest, 93.0%) vs. 3 × 3 64 × 32 (94.2%, 42
+   tiles, so weights stream). The cost of streaming is measured on the RTL next.
 3. **Snow and water:** more capacity, or distillation from a float teacher, for the 87% cases above.

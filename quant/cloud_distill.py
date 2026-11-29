@@ -46,7 +46,31 @@ def main(path):
                   f"  acc3 {r[:, 0].mean():.4f}  cover {r[:, 2].mean():.2f} pp", flush=True)
 
 
+def export_flight(path):
+    """The flight recipe: ternary pixel 13 -> 48 -> 48 -> 3, 80 epochs, distilled from the
+    float 3x3 teacher (weight 0.8). Exports tb/vectors/cloud_mlp.json and the weights."""
+    d = s2cloud.load(path)
+    ytr = d["y_train"]
+    freq = np.bincount(ytr, minlength=3) / len(ytr)
+    cw = (1 / np.sqrt(freq)) / (1 / np.sqrt(freq)).mean()
+    feat = lambda x, k: tnet.quantize_input(s2cloud.features(x, k))
+    xt_tr = feat(d["x_train"], "patch3")
+    teacher = tnet_torch.train([117, 256, 128, 3], xt_tr, ytr, epochs=20, lr=3e-3, class_w=cw,
+                               ternary=False, log=lambda s: None)
+    tl = tnet_torch.logits(teacher, xt_tr)
+    xtr, xte = feat(d["x_train"], "centre"), feat(d["x_test"], "centre")
+    net = tnet_torch.train([13, 48, 48, 3], xtr, ytr, epochs=80, lr=3e-3, class_w=cw,
+                           teacher=tl, kd_alpha=0.8, log=lambda s: None)
+    model = net.export()
+    pred, _ = tnet.int_forward(model, xte)
+    print("flight model:", ce.metrics(pred, d["y_test"], d["s_test"]))
+    ce.export(model, "centre", "sqrt", d)
+
+
 if __name__ == "__main__":
+    if "--export" in sys.argv:
+        export_flight(sys.argv[1])
+        sys.exit()
     if "--long" in sys.argv:
         RUNS = [(0.0, 80), (0.8, 80)]
     main(sys.argv[1])
