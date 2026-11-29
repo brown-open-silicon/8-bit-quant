@@ -1,6 +1,9 @@
 """Cloud-mask models for the chip: which ternary MLP is worth running on orbit?
 
-    python quant/cloud_experiment.py [pixels.npz] [--quick]
+    python quant/cloud_experiment.py [pixels.npz] [--quick] [--gpu]
+
+--gpu trains with PyTorch (tnet_torch, same QAT and export) on all pixels for more
+epochs, and adds the larger variants (GPU_VARIANTS).
 
 Trains each variant (float and ternary QAT) on 80% of the subscenes, tests on the
 other 20% (split by scene), and reports:
@@ -34,6 +37,14 @@ VARIANTS = [
     ("3x3-64x32",       "patch3", "sqrt", [64, 32], True),
     ("3x3-64x32 float", "patch3", "sqrt", [64, 32], False),
 ]
+GPU_VARIANTS = [
+    ("px-96x96",        "centre", "sqrt", [96, 96], True),
+    ("px-64x64x64",     "centre", "sqrt", [64, 64, 64], True),
+    ("px-128x128 float","centre", "sqrt", [128, 128], False),
+    ("3x3-128x64",      "patch3", "sqrt", [128, 64], True),
+    ("3x3-128x64x32",   "patch3", "sqrt", [128, 64, 32], True),
+    ("3x3-256x128 float","patch3", "sqrt", [256, 128], False),
+]
 CHOSEN = "px-48x48"
 
 
@@ -47,9 +58,10 @@ def metrics(pred, y, scene):
     return acc3, cloud, float(np.mean(cover))
 
 
-def run(path, quick=False, log=print):
+def run(path, quick=False, gpu=False, log=print):
     d = s2cloud.load(path)
-    n_tr = 300_000 if quick else len(d["y_train"])
+    n_tr = 300_000 if quick or not gpu and len(d["y_train"]) > 1_000_000 else len(d["y_train"])
+    n_tr = min(n_tr, len(d["y_train"]))
     rng = np.random.default_rng(0)
     tr = rng.permutation(len(d["y_train"]))[:n_tr]
     ytr, yte, ste = d["y_train"][tr], d["y_test"], d["s_test"]
@@ -58,14 +70,21 @@ def run(path, quick=False, log=print):
     log(f"train {len(ytr):,} px, test {len(yte):,} px from {len(np.unique(ste))} scenes; "
         f"class mix clear/cloud/shadow = {np.round(freq, 3)}")
     rows, nets = [], {}
-    for name, feat, tf, hidden, tern in VARIANTS:
+    if gpu:
+        import tnet_torch
+    for name, feat, tf, hidden, tern in VARIANTS + (GPU_VARIANTS if gpu else []):
         xtr = tnet.quantize_input(s2cloud.features(d["x_train"][tr], feat, tf)).astype(np.float32)
         xte = tnet.quantize_input(s2cloud.features(d["x_test"], feat, tf))
-        net = tnet.TernaryMLP([xtr.shape[1]] + hidden + [3])
-        net.ternary = tern
+        sizes = [xtr.shape[1]] + hidden + [3]
         t0 = time.time()
-        net.train(xtr, ytr, epochs=3 if quick else 8, lr=2e-3, batch=1024, class_w=class_w,
-                  log=lambda s: None)
+        if gpu:
+            net = tnet_torch.train(sizes, xtr, ytr, epochs=3 if quick else 20, lr=3e-3,
+                                   batch=4096, class_w=class_w, ternary=tern, log=lambda s: None)
+        else:
+            net = tnet.TernaryMLP(sizes)
+            net.ternary = tern
+            net.train(xtr, ytr, epochs=3 if quick else 8, lr=2e-3, batch=1024, class_w=class_w,
+                      log=lambda s: None)
         model = net.export()
         if tern:
             pred, _ = tnet.int_forward(model, xte)            # the chip's integer arithmetic
@@ -103,7 +122,8 @@ def export(model, feat, tf, d, n_px=32, path=VECTORS / "cloud_mlp.json"):
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    rows, nets, d = run(args[0] if args else s2cloud.PIXELS, quick="--quick" in sys.argv)
+    rows, nets, d = run(args[0] if args else s2cloud.PIXELS, quick="--quick" in sys.argv,
+                        gpu="--gpu" in sys.argv)
     net, model, feat, tf = nets[CHOSEN]
     export(model, feat, tf, d)
     np.savez(ROOT / "data" / "cloud_mlp.npz",
