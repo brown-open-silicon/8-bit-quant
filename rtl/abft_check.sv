@@ -11,8 +11,10 @@
 // sum, an activation passing through, a skew/deskew register, or a stored weight.
 //
 //   cycle t        a_vec, in_valid enter the array (and this checker)
-//   t+1            products a[k]*wsum[k] registered
-//   t+2            expected sum registered, then delayed with the data
+//   t+1            a[k] and its row sum wsum[k] registered side by side
+//   t+2            products a[k]*wsum[k] registered (r12: row sum + forward + multiply
+//                  in one cycle was 13 ns, -4.8 ns at the slow corner)
+//   t+3            expected sum registered, then delayed with the data
 //   t+LAT          c_vec comes out of the array
 //   t+LAT+1        the accumulator has registered it (x_vec, chk_valid): compared here,
 //                  so that register is covered too, upper (sign) bits included
@@ -71,34 +73,50 @@ module abft_check #(
         else if (wl_q) wsum[wr_q] <= wsum_d;
     end
 
-    // ---- t+1: products
-    logic signed [PSUM_W-1:0] prod [N];
-    logic                     v1;
+    // ---- t+1: activation and its row sum, registered side by side
+    logic signed [7:0]        a1  [N];
+    logic signed [SW-1:0]     ws1 [N];
+    logic                     v1, v2;
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             v1 <= 1'b0;
-            for (int k = 0; k < N; k++) prod[k] <= '0;
+            for (int k = 0; k < N; k++) begin a1[k] <= '0; ws1[k] <= '0; end
         end else begin
             v1 <= in_valid;
             if (in_valid)
-                for (int k = 0; k < N; k++)
-                    prod[k] <= PSUM_W'($signed(a_vec[8*k +: 8]) *
-                                       ((wl_q && wr_q == k) ? wsum_d : wsum[k]));   // forward a row written this cycle
+                for (int k = 0; k < N; k++) begin
+                    a1[k]  <= $signed(a_vec[8*k +: 8]);
+                    ws1[k] <= (wl_q && wr_q == k) ? wsum_d : wsum[k];   // forward a row written this cycle
+                end
         end
     end
 
-    // ---- t+2: expected sum, then a delay line to t+LAT
+    // ---- t+2: products
+    logic signed [PSUM_W-1:0] prod [N];
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            v2 <= 1'b0;
+            for (int k = 0; k < N; k++) prod[k] <= '0;
+        end else begin
+            v2 <= v1;
+            if (v1)
+                for (int k = 0; k < N; k++)
+                    prod[k] <= PSUM_W'(a1[k] * ws1[k]);
+        end
+    end
+
+    // ---- t+3: expected sum, then a delay line to t+LAT+1
     logic [PSUM_W-1:0] psum_d;
     always_comb begin
         psum_d = '0;
         for (int k = 0; k < N; k++) psum_d = psum_d + prod[k];
     end
-    logic [PSUM_W-1:0] exp_sr [LAT];            // exp_sr[0] at t+2 ... exp_sr[LAT-1] at t+LAT+1
+    logic [PSUM_W-1:0] exp_sr [LAT-1];          // exp_sr[0] at t+3 ... exp_sr[LAT-2] at t+LAT+1
     always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) for (int i = 0; i < LAT; i++) exp_sr[i] <= '0;
+        if (!rst_n) for (int i = 0; i < LAT - 1; i++) exp_sr[i] <= '0;
         else begin
-            exp_sr[0] <= v1 ? psum_d : '0;
-            for (int i = 1; i < LAT; i++) exp_sr[i] <= exp_sr[i-1];
+            exp_sr[0] <= v2 ? psum_d : '0;
+            for (int i = 1; i < LAT - 1; i++) exp_sr[i] <= exp_sr[i-1];
         end
     end
 
@@ -116,6 +134,6 @@ module abft_check #(
     end
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) perr <= 1'b0;
-        else        perr <= chk_valid && (csum_d != exp_sr[LAT-1] || ext_bad);
+        else        perr <= chk_valid && (csum_d != exp_sr[LAT-2] || ext_bad);
     end
 endmodule

@@ -59,3 +59,33 @@ endmodule
 // -g2012 - just the standard (like C++17)
 // -o build/tmr.vvp - the compiled version (git ignores build)
 // rtl/tmr_reg.sv - file to compile
+
+// Reset synchronizer, triple-redundant. Asserts asynchronously with arst, releases on
+// the second clock edge after it, so the reset tree is an internal flop-to-flop path
+// with a whole cycle (r12: wb_rst_i straight from the pin to ~25k flops missed
+// recovery by 2.6 ns at the slow corner, and failed removal on the input side).
+// Three chains, majority-voted: one flipped flop can't reset the chip.
+(* keep_hierarchy *)
+module rst_sync_copy (
+    input  logic clk,
+    input  logic arst,
+    output logic q
+);
+    logic s1;
+    always_ff @(posedge clk or posedge arst) begin
+        if (arst) begin s1 <= 1'b0; q <= 1'b0; end
+        else      begin s1 <= 1'b1; q <= s1;   end
+    end
+endmodule
+
+module rst_sync_tmr (
+    input  logic clk,
+    input  logic arst,       // active high, asynchronous
+    output logic rst_n       // active low, released synchronously
+);
+    logic a, b, c;
+    rst_sync_copy ua (.clk, .arst, .q (a));
+    rst_sync_copy ub (.clk, .arst, .q (b));
+    rst_sync_copy uc (.clk, .arst, .q (c));
+    assign rst_n = (a & b) | (a & c) | (b & c);
+endmodule

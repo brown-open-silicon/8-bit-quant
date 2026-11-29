@@ -74,6 +74,7 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
 | + postproc in two copies, result-word parity (4,000 trials, seeds 100–115) | 34,284 | 86.2% | 8.7% | 5.2% | **0 of 4,000** | 0 |
 | same design, 30,000 trials (seeds 100–219) | 34,284 | 86.3% | 8.7% | 5.0% | **0.01%** (3) | 0 |
 | + BIAS write-data re-check, postproc sequencing in two copies (30,000 trials, seeds 100–219) | 34,305 | 86.2% | 8.9% | 4.9% | **0.003%** (1) | 0 |
+| + accumulator write-row parity (30,000 trials, seeds 100–219; see note) | 34,306 / 34,521 | 86.4% | 8.7% | 4.9% | **0.003%** (1, + 1 desync) | 0 |
 
 - **First row:** 23 of the 30 silent errors were accumulator words.
 - **Second row:** accumulator parity turned them into detections (18 detected, 14 corrected, 0 silent).
@@ -113,6 +114,13 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
   write row (`a1`): a flip in stage 2 writes a correct sum into the wrong row with good parity. Since fixed: a
   parity bit taken with the row and checked at the write, reported as accumulator parity (`STATUS[9]`, re-run the
   layer). `test_core.acc_parity` covers it.
+- **Eleventh row:**
+  - **Mixed RTL.** 72 of the 120 tasks ran the RTL above. The 48 that started later picked up the next change
+    too: the checksum's extra pipeline stage and the reset synchronizer, hence two state-bit counts.
+  - **1 silent error, in `res_ready`:** flipped to 1 early, so the CPU read the previous row as the new one.
+  - **1 desync, in `ld_v`:** a stray "SRAM row arrives" loaded an unread SRAM word into the array as weights.
+    In simulation that word is X; in silicon it's a random row that byte parity usually catches.
+  - Since fixed: both are on TMR (`u_rl`), reported with the other TMR repairs (`STATUS[8]`).
 - The last three rows ran on Brown's Oscar cluster, 16 Slurm tasks of 250 trials, about 5 minutes each.
 - **Corrected:** a flagged run with the right answer. That's a TMR repair, or a flip in a word that was rewritten before it mattered.
 

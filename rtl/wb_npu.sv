@@ -87,7 +87,7 @@ module wb_npu #(
 
     logic clk, rst_n;
     assign clk   = wb_clk_i;
-    assign rst_n = ~wb_rst_i;
+    rst_sync_tmr u_rst (.clk, .arst (wb_rst_i), .rst_n);   // tmr_reg.sv
 
     // ---- bus handshake
     // The request is captured in flops first (cycle 1) and decoded the next cycle (cycle 2), so the big address decode / read mux no big logic between the pins and the first flip flop. ack: cycle 2 (WMEM reads: cycle 3).
@@ -196,9 +196,8 @@ module wb_npu #(
     // ld_kd: ld_k dalyed by 1 so the row number matches the data arriving
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            ld_run <= 1'b0; ld_v <= 1'b0; ld_tile <= '0; ld_k <= '0; ld_kd <= '0;
+            ld_run <= 1'b0; ld_tile <= '0; ld_k <= '0; ld_kd <= '0;
         end else begin
-            ld_v  <= ld_run;              // row requested now arrives next cycle
             ld_kd <= ld_k;
             if (wr && widx == 7'h0C) begin
                 ld_run <= 1'b1; ld_tile <= dat_q[3:0]; ld_k <= '0;
@@ -263,6 +262,8 @@ module wb_npu #(
     logic [32*N-1:0]    wide_res; // result waiting to be read
     logic [N-1:0]       wide_rp, q_rp; // parity of each result lane, from postproc (checked on read)
     logic               res_ready; // result waiting to be read
+    logic [1:0]         rl_q;      // TMR'd {res_ready, ld_v} (u_rl)
+    logic               rl_err;
 
     // one-cycle command pulses
     logic               w_load, rd_en, err_clear, cnt_clear;
@@ -353,7 +354,7 @@ module wb_npu #(
             cfg_err <= 1'b0; bias_err <= 1'b0; wmem_err <= 1'b0; tag_err <= 1'b0; acc_err <= 1'b0; bus_err <= 1'b0; arr_err <= 1'b0;
         end else begin
             wmem_err <= wmem_bad | (wmem_err & !err_clear);
-            tag_err  <= tag_tmr_err | hs_err | (tag_err & !err_clear);
+            tag_err  <= tag_tmr_err | hs_err | rl_err | (tag_err & !err_clear);
             bus_err  <= adr_bad | dat_bad | (bus_err & !err_clear);
             acc_err  <= acc_perr | (acc_err & !err_clear);
             arr_err  <= arr_perr | av_bad | (arr_err & !err_clear);
@@ -390,7 +391,7 @@ module wb_npu #(
     // stays high, like an unrepaired parity error, counts once), saturate at 255
     logic [31:0] errcnt;
     logic [3:0]  ev, ev_q;
-    assign ev = {tag_tmr_err | hs_err, wmem_bad | (|bias_bad) | acc_perr | arr_perr | av_bad | pp_perr | res_bad, cfg_tmr_err, w_err};
+    assign ev = {tag_tmr_err | hs_err | rl_err, wmem_bad | (|bias_bad) | acc_perr | arr_perr | av_bad | pp_perr | res_bad, cfg_tmr_err, w_err};
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             errcnt <= '0; ev_q <= '0;
@@ -416,11 +417,13 @@ module wb_npu #(
     // res_ready clears on rd_en, the registered READ pulse (one cycle after the READ
     // write). The earliest STATUS read after a READ samples 2 cycles later, so a poll
     // still never sees the old result as ready.
-    always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n)        res_ready <= 1'b0;
-        else if (rd_en)    res_ready <= 1'b0;
-        else if (pp_valid) res_ready <= 1'b1;
-    end
+    // res_ready and ld_v on TMR (fault campaign 8): a res_ready flipped to 1 early let the
+    // CPU read the previous row as the new one; a stray ld_v loaded an unread SRAM word
+    // into the array as weights. ld_v = ld_run delayed one cycle (the SRAM answers then).
+    tmr_reg #(.W(2)) u_rl (.clk, .rst_n, .we (1'b1),
+                           .d ({rd_en ? 1'b0 : (pp_valid | res_ready), ld_run}),
+                           .q (rl_q), .err (rl_err));
+    assign {res_ready, ld_v} = rl_q;
 
     // ---- read mux (issue #6: split over 2 cycles)
     // cycle 2: three smaller muxes, each from flops, into rd_misc / rd_wide / rd_bias

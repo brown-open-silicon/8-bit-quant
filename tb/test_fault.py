@@ -47,13 +47,13 @@ def sites():
     # bus + config registers (wb_npu)
     for name, w in [("adr_q", 32), ("dat_q", 32), ("we_q", 1), ("sel_q", 4), ("act", 1),
                     ("bias_en", 32),
-                    ("wbs_dat_o", 32), ("ld_run", 1), ("ld_v", 1),
+                    ("wbs_dat_o", 32), ("ld_run", 1),
                     ("ld_tile", 4), ("ld_k", 4), ("ld_kd", 4), ("wp_go", 1), ("wp_row", 8),
                     ("wp_mask", 4), ("wp_bits", 4), ("pexp0", 4), ("pexp1", 4),
                     ("w_load", 1), ("in_valid", 1), ("rd_en", 1), ("err_clear", 1),
                     ("w_row", 4), ("in_addr", 4), ("rd_addr", 4), ("in_first", 1),
                     ("rd_misc", 32), ("rd_wide", 32), ("rd_bias", 32), ("rd_grp", 2),
-                    ("res_ready", 1), ("cfg_err", 1), ("bias_err", 1), ("wmem_err", 1),
+                    ("cfg_err", 1), ("bias_err", 1), ("wmem_err", 1),
                     ("tag_err", 1), ("acc_err", 1), ("bus_err", 1), ("arr_err", 1), ("adr_par", 1), ("dat_par", 1), ("av_par", 4), ("pp_use", 25),
                     ("wide_rp", 16), ("q_rp", 16), ("rd_wp", 1), ("rd_qp", 1), ("rd_qchk", 1), ("res_err", 1)]:
         add("bus/ctrl", name, w)
@@ -65,6 +65,11 @@ def sites():
         add("PP_CFG (TMR)", f"u_ppcfg.u{c}.r", 32)
     for c in "abc":
         add("bus/ctrl", f"u_hs.u{c}.r", 4)          # ack, bias_pend, rd_pend, mem_pend
+    for c in "abc":
+        add("bus/ctrl", f"u_rl.u{c}.r", 2)          # res_ready, ld_v
+    for c in "abc":
+        add("bus/ctrl", f"u_rst.u{c}.s1", 1)
+        add("bus/ctrl", f"u_rst.u{c}.q", 1)
     add("WMEM parity", "wpar", 4, 256)
     add("weight SRAM", "u_wmem.mem", 32, 256)
     # core
@@ -88,8 +93,10 @@ def sites():
     add("bus/ctrl", "u_core.u_array.err", 1)
     add("array checksum", "u_core.u_abft.wsum", 6, N)
     add("array checksum", "u_core.u_abft.prod", 16, N)
-    add("array checksum", "u_core.u_abft.exp_sr", 16, LAT)
-    for name, w in [("v1", 1), ("perr", 1), ("wl_q", 1), ("wr_q", 4), ("wd_q", 32)]:
+    add("array checksum", "u_core.u_abft.exp_sr", 16, LAT - 1)
+    add("array checksum", "u_core.u_abft.a1", 8, N)
+    add("array checksum", "u_core.u_abft.ws1", 6, N)
+    for name, w in [("v1", 1), ("v2", 1), ("perr", 1), ("wl_q", 1), ("wr_q", 4), ("wd_q", 32)]:
         add("array checksum", f"u_core.u_abft.{name}", w)
     add("accumulator", "u_core.u_acc.mem", 32, 16 * N)   # [DEPTH][N], flattened by the simulator
     add("accumulator", "u_core.u_acc.par", N, 16)
