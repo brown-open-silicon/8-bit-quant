@@ -44,6 +44,11 @@ module postproc #(
     input  logic signed [M_W-1:0]     m,
     input  logic        [SH_W-1:0]    sh,
     input  logic                      relu,
+    // the same three for copy b, from their own register (wb_npu pp_use_b), so a flip
+    // in one copy of the config is caught by the compare (fault campaign 10)
+    input  logic signed [M_W-1:0]     m_b,
+    input  logic        [SH_W-1:0]    sh_b,
+    input  logic                      relu_b,
     input  logic        [B_W*N-1:0]   bias_vec,   // lane n = bias_vec[B_W*n +: B_W], signed
     // data
     input  logic                      in_valid,
@@ -85,11 +90,13 @@ module postproc #(
     // 2^(sh-1), or 0 when sh == 0
     logic signed [S_W-1:0] rnd;
     assign rnd = (sh == 0) ? '0 : (S_W'(1) <<< (sh - 1));
+    logic signed [S_W-1:0] rnd_b;
+    assign rnd_b = (sh_b == 0) ? '0 : (S_W'(1) <<< (sh_b - 1));
 
     logic [P-1:0] lane_bad;
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) perr <= 1'b0;
-        else        perr <= (|lane_bad) || (ctl_a != ctl_b);
+        else        perr <= (|lane_bad) || (ctl_a != ctl_b) || (v2 && relu != relu_b);
     end
 
     genvar p;
@@ -110,7 +117,7 @@ module postproc #(
                 .acc, .y2
             );
             pp_lane #(.ACC_W(ACC_W), .M_W(M_W), .B_W(B_W), .SH_W(SH_W), .S_W(S_W)) u_b (
-                .clk, .rst_n, .m, .sh, .rnd,
+                .clk, .rst_n, .m (m_b), .sh (sh_b), .rnd (rnd_b),
                 .acc_in (acc_q[ACC_W * (g * P + p) +: ACC_W]),
                 .b_in   (bias_vec[B_W * (g * P + p) +: B_W]),
                 .acc (), .y2 (y2_b)

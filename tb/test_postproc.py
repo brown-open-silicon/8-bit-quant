@@ -31,7 +31,8 @@ def unpack_signed(word, width, count):
 @cocotb.test()
 async def golden_requant(dut):
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
-    for s in (dut.rst_n, dut.in_valid, dut.in_vec, dut.m, dut.sh, dut.relu, dut.bias_vec):
+    for s in (dut.rst_n, dut.in_valid, dut.in_vec, dut.m, dut.sh, dut.relu, dut.bias_vec,
+              dut.m_b, dut.sh_b, dut.relu_b):
         s.value = 0
     await RisingEdge(dut.clk)
     await FallingEdge(dut.clk)
@@ -39,9 +40,9 @@ async def golden_requant(dut):
 
     cases = json.loads((VECTORS / "postproc.json").read_text())
     for c in cases:
-        dut.m.value = c["m"] & 0xFFFF
-        dut.sh.value = c["sh"]
-        dut.relu.value = int(c["relu"])
+        dut.m.value = dut.m_b.value = c["m"] & 0xFFFF
+        dut.sh.value = dut.sh_b.value = c["sh"]
+        dut.relu.value = dut.relu_b.value = int(c["relu"])
         dut.bias_vec.value = pack(c["b"], B_W)
         got_w, got_q = [], []
         for row in c["acc"]:

@@ -46,7 +46,8 @@ async def reset(dut):
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     for sig in (dut.rst_n, dut.w_load, dut.w_row, dut.w_data, dut.in_valid,
                 dut.in_first, dut.in_addr, dut.a_vec, dut.rd_en, dut.rd_addr,
-                dut.err_clear, dut.pp_m, dut.pp_sh, dut.pp_relu, dut.pp_bias):
+                dut.err_clear, dut.pp_m, dut.pp_sh, dut.pp_relu, dut.pp_bias,
+                dut.pp_m_b, dut.pp_sh_b, dut.pp_relu_b):
         sig.value = 0
     await RisingEdge(dut.clk)
     await FallingEdge(dut.clk)
@@ -145,9 +146,9 @@ B_W = 48
 
 async def read_requant(dut, addrs, m, sh, bias, relu):
     """Read accumulator rows through postproc; returns (int32 rows, int8 rows)."""
-    dut.pp_m.value = m & 0xFFFF
-    dut.pp_sh.value = sh
-    dut.pp_relu.value = int(relu)
+    dut.pp_m.value = dut.pp_m_b.value = m & 0xFFFF
+    dut.pp_sh.value = dut.pp_sh_b.value = sh
+    dut.pp_relu.value = dut.pp_relu_b.value = int(relu)
     dut.pp_bias.value = pack(bias, B_W)
     wide, q = [], []
     for addr in addrs:

@@ -89,3 +89,20 @@ module rst_sync_tmr (
     rst_sync_copy uc (.clk, .arst, .q (c));
     assign rst_n = (a & b) | (a & c) | (b & c);
 endmodule
+
+// A plain register that synthesis must keep separate from an identical one (a second
+// copy for a duplicate-and-compare check; without keep_hierarchy the two would merge).
+(* keep_hierarchy *)
+module keep_reg #(
+    parameter int W = 8
+) (
+    input  logic         clk,
+    input  logic         rst_n,
+    input  logic [W-1:0] d,
+    output logic [W-1:0] q
+);
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) q <= '0;
+        else        q <= d;
+    end
+endmodule

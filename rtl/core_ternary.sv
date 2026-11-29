@@ -50,6 +50,9 @@ module core_ternary #(
     input  logic signed [15:0]    pp_m,
     input  logic [5:0]            pp_sh,
     input  logic                  pp_relu,
+    input  logic signed [15:0]    pp_m_b,     // second copy for postproc's copy b
+    input  logic [5:0]            pp_sh_b,
+    input  logic                  pp_relu_b,
     input  logic [B_W*N-1:0]      pp_bias,
     output logic                  pp_valid,
     output logic [32*N-1:0]       wide_vec,
@@ -139,6 +142,7 @@ module core_ternary #(
     postproc #(.N(N), .ACC_W(ACC_W), .B_W(B_W)) u_pp (
         .clk, .rst_n,
         .m (pp_m), .sh (pp_sh), .relu (pp_relu), .bias_vec (pp_bias),
+        .m_b (pp_m_b), .sh_b (pp_sh_b), .relu_b (pp_relu_b),
         .in_valid (rd_valid), .in_vec (rd_vec),
         .busy (pp_busy),
         .out_valid (pp_valid), .wide_vec, .q_vec, .wide_par, .q_par,

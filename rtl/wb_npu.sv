@@ -194,19 +194,22 @@ module wb_npu #(
     // ld_k: which row (counts 0 -> 15 (then stops))
     // ld_v: "a row arrives this cycle". It's ld_run delayed by 1, b/c SRAM takes a cycle to answer
     // ld_kd: ld_k dalyed by 1 so the row number matches the data arriving
-    always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            ld_run <= 1'b0; ld_tile <= '0; ld_k <= '0; ld_kd <= '0;
-        end else begin
-            ld_kd <= ld_k;
-            if (wr && widx == 7'h0C) begin
-                ld_run <= 1'b1; ld_tile <= dat_q[3:0]; ld_k <= '0;
-            end else if (ld_run) begin
-                if (ld_k == 4'hF) ld_run <= 1'b0;
-                ld_k <= ld_k + 1'b1;
-            end
+    // loader state on TMR (fault campaign 10: a flipped ld_run mis-sequenced a tile load)
+    logic        ld_run_d;
+    logic [3:0]  ld_tile_d, ld_k_d;
+    logic        ld_err;
+    always_comb begin
+        {ld_run_d, ld_tile_d, ld_k_d} = {ld_run, ld_tile, ld_k};
+        if (wr && widx == 7'h0C) begin
+            ld_run_d = 1'b1; ld_tile_d = dat_q[3:0]; ld_k_d = '0;
+        end else if (ld_run) begin
+            if (ld_k == 4'hF) ld_run_d = 1'b0;
+            ld_k_d = ld_k + 1'b1;
         end
     end
+    tmr_reg #(.W(13)) u_ld (.clk, .rst_n, .we (1'b1),
+                            .d ({ld_run_d, ld_tile_d, ld_k_d, ld_k}),
+                            .q ({ld_run,   ld_tile,   ld_k,   ld_kd}), .err (ld_err));
 
     // ---- WMEM parity (radiation plan rank 1, docs/radiation.md)
     // One even-parity bit per SRAM byte, kept in flip-flops (the stock macro is exactly
@@ -346,10 +349,11 @@ module wb_npu #(
     // The voted value is registered once before it fans out to the postproc
     // multiplier: voter + multiply in one cycle failed the slow corner (r8). The copy
     // reloads from the vote every clock, so a flip here lasts one cycle at most.
-    logic [24:0] pp_use;
+    logic [24:0] pp_use, pp_use_b;          // two copies: one per postproc datapath copy
+    keep_reg #(.W(25)) u_pp_use_b (.clk, .rst_n, .d (pp_cfg[24:0]), .q (pp_use_b));   // tmr_reg.sv
     always_ff @(posedge clk or negedge rst_n)
         if (!rst_n) pp_use <= '0;
-        else          pp_use <= pp_cfg[24:0];
+        else        pp_use <= pp_cfg[24:0];
 
     // ---- BIAS parity check (one XOR tree per half-word, into a sticky flag)
     logic [2*N-1:0] bias_bad;
@@ -370,7 +374,7 @@ module wb_npu #(
             cfg_err <= 1'b0; bias_err <= 1'b0; wmem_err <= 1'b0; tag_err <= 1'b0; acc_err <= 1'b0; bus_err <= 1'b0; arr_err <= 1'b0;
         end else begin
             wmem_err <= wmem_bad | (wmem_err & !err_clear);
-            tag_err  <= tag_tmr_err | hs_err | rl_err | cmd_err | (tag_err & !err_clear);
+            tag_err  <= tag_tmr_err | hs_err | rl_err | cmd_err | ld_err | (tag_err & !err_clear);
             bus_err  <= adr_bad | dat_bad | (bus_err & !err_clear);
             acc_err  <= acc_perr | (acc_err & !err_clear);
             arr_err  <= arr_perr | av_bad | (arr_err & !err_clear);
@@ -397,6 +401,7 @@ module wb_npu #(
         .busy,
         .rd_en, .rd_addr, .rd_valid (rd_valid_unused), .rd_vec (rd_vec_unused),
         .pp_m (pp_use[15:0]), .pp_sh (pp_use[21:16]), .pp_relu (pp_use[24]),
+        .pp_m_b (pp_use_b[15:0]), .pp_sh_b (pp_use_b[21:16]), .pp_relu_b (pp_use_b[24]),
         .pp_bias (bias),
         .pp_valid, .wide_vec, .q_vec, .wide_par, .q_par, .pp_perr,
         .err_clear, .err (w_err), .ovf, .tag_err (tag_tmr_err), .acc_perr, .arr_perr
@@ -407,7 +412,7 @@ module wb_npu #(
     // stays high, like an unrepaired parity error, counts once), saturate at 255
     logic [31:0] errcnt;
     logic [3:0]  ev, ev_q;
-    assign ev = {tag_tmr_err | hs_err | rl_err | cmd_err, wmem_bad | (|bias_bad) | acc_perr | arr_perr | av_bad | pp_perr | res_bad, cfg_tmr_err, w_err};
+    assign ev = {tag_tmr_err | hs_err | rl_err | cmd_err | ld_err, wmem_bad | (|bias_bad) | acc_perr | arr_perr | av_bad | pp_perr | res_bad, cfg_tmr_err, w_err};
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             errcnt <= '0; ev_q <= '0;

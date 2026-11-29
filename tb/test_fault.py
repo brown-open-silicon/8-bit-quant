@@ -47,13 +47,13 @@ def sites():
     # bus + config registers (wb_npu)
     for name, w in [("adr_q", 32), ("dat_q", 32), ("we_q", 1), ("sel_q", 4), ("act", 1),
                     ("bias_en", 32),
-                    ("wbs_dat_o", 32), ("ld_run", 1),
-                    ("ld_tile", 4), ("ld_k", 4), ("ld_kd", 4), ("wp_go", 1), ("wp_row", 8),
+                    ("wbs_dat_o", 32), 
+                     ("wp_go", 1), ("wp_row", 8),
                     ("wp_mask", 4), ("wp_bits", 4), ("pexp0", 4), ("pexp1", 4),
 
                     ("rd_misc", 32), ("rd_wide", 32), ("rd_bias", 32), ("rd_grp", 2),
                     ("cfg_err", 1), ("bias_err", 1), ("wmem_err", 1),
-                    ("tag_err", 1), ("acc_err", 1), ("bus_err", 1), ("arr_err", 1), ("adr_par", 1), ("dat_par", 1), ("av_par", 4), ("pp_use", 25),
+                    ("tag_err", 1), ("acc_err", 1), ("bus_err", 1), ("arr_err", 1), ("adr_par", 1), ("dat_par", 1), ("av_par", 4), ("pp_use", 25), ("u_pp_use_b.q", 25),
                     ("wide_rp", 16), ("q_rp", 16), ("rd_wp", 1), ("rd_qp", 1), ("rd_qchk", 1), ("res_err", 1)]:
         add("bus/ctrl", name, w)
     for name, w in [("w_data", 32), ("a_vec", 128), ("q_res", 128), ("wide_res", 512)]:
@@ -67,6 +67,7 @@ def sites():
     for c in "abc":
         add("bus/ctrl", f"u_rl.u{c}.r", 2)          # res_ready, ld_v
         add("bus/ctrl", f"u_cmd.u{c}.r", 18)        # command pulses + arguments
+        add("bus/ctrl", f"u_ld.u{c}.r", 13)         # tile loader: ld_run, ld_tile, ld_k, ld_kd
     for c in "abc":
         add("bus/ctrl", f"u_rst.u{c}.s1", 1)
         add("bus/ctrl", f"u_rst.u{c}.q", 1)

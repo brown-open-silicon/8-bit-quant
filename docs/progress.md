@@ -60,7 +60,18 @@ The full model costs about 0.9% more cycles per image.
 | r8 | + handshake TMR, address parity. Core utilization 45% → 40%, 2 router threads | +9.16 | −1.80 | −2.30 | −1.28 | 48 |
 | r9 | voted PP_CFG registered before postproc, array checksum (`abft_check`) | — | — | — | — | out of memory in routing on a laptop |
 | r10 | + pin parity, checksum on the accumulator input (run on Oscar, 8 router threads) | +1.01 | −8.61 | −8.68 | −8.48 | 96 |
-| r12 | + checksum row sums from a registered weight row, activation parity, Caravel boundary SDC | next | | | | |
+| r12 | + checksum row sums from a registered weight row, activation parity, Caravel boundary SDC | +6.58 | −4.58 | −4.85 | −4.29 | 711 (173 flop-to-flop) |
+
+From r13 on, the block is `npu_top` (`pnr/npu_top`): the Caravel macro, with routing up to met4, its power grid
+on met4 only, and the SRAM outside the macro.
+
+| Run | What changed | typical | nom_ss | max_ss | min_ss | worst hold | max slew violations (max_ss) |
+|---|---|---|---|---|---|---|---|
+| r13c | npu_top, SRAM outside; setup margins 0.4/0.3, `SYNTH_STRATEGY DELAY 2` | +8.79 | +0.68 | +0.11 | +1.24 | −1.41 | 11,540 |
+| r14 | + reset synchronizer, checksum stage, `res_ready`/`ld_v` TMR; default margins | +8.97 | −0.35 | −0.56 | −0.15 | −0.47 | 8,657 |
+| r14b | as r14, die 2400 µm, density 45% | +8.31 | −0.03 | −0.19 | +0.13 | −0.60 | 8,558 |
+| **r14c** | as r14, setup margins 0.4/0.3, `DELAY 2` | +8.07 | **+5.05** | **+4.95** | **+5.23** | −0.81 | 9,451 |
+| r15 | r14c settings by default, + hold margins 0.4/0.3, 80% hold-buffer budget; loader TMR, second `pp_use` | next | | | | | |
 
 - **The r6 jump** came mostly from timing repair after global routing. Before it, the tool only repaired with pre-route wire estimates, then added about 19k hold buffers that made the slow paths worse.
 - **r7 never finished.** Cell area grew 13% (1.23 → 1.39 mm^2) with the radiation hardware, and wire length grew 18%. After 83 minutes the router was still at 123 DRC violations, and it was killed at 7.2 GB (Docker's limit is 7.75 GB). r8 gives it more room and uses fewer threads.
@@ -69,7 +80,22 @@ The full model costs about 0.9% more cycles per image.
 - **Slew:** about 16–20k max-slew violations at ss in r6, r8 and r10, against a 0.75 ns limit. The median is 0.93 ns. About half are on buffer trees and input-port nets, and the rest are mostly accumulator and postproc nets. Caravel's wrapper uses 1.5 ns (`docs/research.md`), so r12 uses that.
 - **Where P&R runs:** from r10 on, on Brown's Oscar cluster. Detailed routing now needs about 8.4 GB, more than a laptop's 7.75 GB Docker limit (r7 and r9 ran out of memory there).
 - **r6's only remaining failing path** was `adr_q` → `wide_res` load enable, which r7 fixes.
-- **Hold violations** of −0.1 to −0.35 ns remain on the bus input pins at ss. They come from the tool's default 5 ns input delay, so check them against Caravel's real wrapper timing.
+- **r12's 173 flop-to-flop failures** all started at one flop in the checksum unit: the row sum, a forward
+  select and an 8 × 6 multiply in one cycle, about 13 ns. r14 moves the multiply to its own stage.
+- **The reset:**
+  - **In r12,** `wb_rst_i` went straight from the pin to the asynchronous reset of about 25k flops. That failed
+    recovery by 2.6 ns at ss, and the hold repair added **19,404 buffers** for the removal side.
+  - **From r14,** a synchronizer releases reset on the clock (3 copies, voted). r14 reached clock tree synthesis
+    in under 30 minutes; r12 had needed more than an hour to get past the same stage.
+- **The SRAM moved out of the macro (r13).** The wrapper owns met5, and the SRAM's power pins are on met3/met4
+  under its own blockages, so a grid limited to met4 can't reach them. It's now a second macro beside `npu_top`
+  in the wrapper (RTL: `NPU_EXT_SRAM`).
+- **r14c is the first run to meet setup at every corner.** It failed only on hold: 18 endpoints at max_ss, all
+  input pins (`wbs_dat_i` 11, `wb_rst_i` 5, `wbs_sel_i` 2), with no flop-to-flop hold violations. r15 adds hold
+  margin so the repair pads those inputs.
+- **Max slew** is still about 9k violations at ss against 1.5 ns. Precheck doesn't run STA, but this needs a
+  look before sign-off.
+- **Earlier hold violations** of −0.1 to −0.35 ns remained on the bus input pins at ss. They come from the tool's default 5 ns input delay, so check them against Caravel's real wrapper timing.
 
 ## Open
 

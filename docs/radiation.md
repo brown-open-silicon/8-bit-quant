@@ -76,6 +76,7 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
 | + BIAS write-data re-check, postproc sequencing in two copies (30,000 trials, seeds 100–219) | 34,305 | 86.2% | 8.9% | 4.9% | **0.003%** (1) | 0 |
 | + accumulator write-row parity (30,000 trials, seeds 100–219; see note) | 34,306 / 34,521 | 86.4% | 8.7% | 4.9% | **0.003%** (1, + 1 desync) | 0 |
 | + reset synchronizer, `res_ready`/`ld_v` TMR, checksum pipeline stage (30,000 trials, seeds 100–219) | 34,525 | 86.4% | 8.7% | 4.8% | **0.003%** (1) | 0 (and 0 desync) |
+| + command pulses on TMR (30,000 trials, seeds 100–219) | 34,562 | 86.3% | 8.9% | 4.8% | **0.007%** (2) | 0 |
 
 - **First row:** 23 of the 30 silent errors were accumulator words.
 - **Second row:** accumulator parity turned them into detections (18 detected, 14 corrected, 0 silent).
@@ -129,6 +130,14 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
   - a stray `READ` re-runs postproc.
 
   Since fixed: all five pulses and their arguments (18 bits) are on TMR (`u_cmd`).
+- **Thirteenth row, 2 silent errors:**
+  - `ld_run` (the tile loader) mis-sequenced a load.
+  - `pp_use` (the registered postproc config) changed both datapath copies alike.
+
+  Since fixed: the loader state is on TMR (`u_ld`). Copy b gets its own config register (`u_pp_use_b`, kept
+  apart in synthesis), and the two copies' `relu` is compared too.
+- Each campaign since the eighth has found one or two silent errors, each time a different single control
+  flop. The remaining rate is in the 0.003–0.007% range, against 3% at the start.
 - The last three rows ran on Brown's Oscar cluster, 16 Slurm tasks of 250 trials, about 5 minutes each.
 - **Corrected:** a flagged run with the right answer. That's a TMR repair, or a flip in a word that was rewritten before it mattered.
 
