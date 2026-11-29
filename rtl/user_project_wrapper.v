@@ -4,15 +4,8 @@
 // (verilog/rtl/user_project_wrapper.v): Wishbone slave, 128 logic-analyzer bits,
 // MPRJ_IO_PADS GPIOs, analog_io, user_clock2, user_irq[2:0], power pins.
 //
-// Address plan (docs/interfaces.md): Caravel sends every 0x3xxx_xxxx access here.
-//   0x3000_0000 - 0x3000_07FF  wb_npu
-//   everything else            default slave: acks next cycle, reads 0
-//                              (pvt_sensor 0x3001_xxxx / sram_test 0x3002_xxxx go here
-//                              once those blocks exist)
-// stb/cyc are gated so wb_npu only ever sees its own addresses: wb_npu ignores
-// address bits above [10] and would otherwise answer at every alias.
-//
-// IRQs: user_irq[0] = NPU error/overflow. GPIOs: all inputs (io_oeb = 1), outputs 0.
+// It holds one instance, npu_top (rtl/npu_top.sv): the NPU, the address decode,
+// the default slave and the tie-offs. The address plan is documented there.
 `default_nettype none
 `ifndef MPRJ_IO_PADS
 `define MPRJ_IO_PADS 38
@@ -66,46 +59,27 @@ module user_project_wrapper #(
     // User maskable interrupt signals
     output wire [2:0] user_irq
 );
-    // ---- address decode
-    wire acc     = wbs_stb_i && wbs_cyc_i;
-    wire npu_sel = (wbs_adr_i[31:16] == 16'h3000) && (wbs_adr_i[15:11] == 5'd0);
-
-    // ---- wb_npu
-    wire        npu_ack, npu_irq;
-    wire [31:0] npu_dat;
-    wb_npu u_npu (
+    // Everything with logic is inside npu_top (Caravel hardens this wrapper
+    // elaborate-only: macro instances and wires, no standard cells).
+    npu_top #(.IO_PADS(`MPRJ_IO_PADS)) mprj (
 `ifdef USE_POWER_PINS
-        .vccd1     (vccd1),
-        .vssd1     (vssd1),
+        .vccd1       (vccd1),
+        .vssd1       (vssd1),
 `endif
-        .wb_clk_i  (wb_clk_i),
-        .wb_rst_i  (wb_rst_i),
-        .wbs_stb_i (wbs_stb_i && npu_sel),
-        .wbs_cyc_i (wbs_cyc_i && npu_sel),
-        .wbs_we_i  (wbs_we_i),
-        .wbs_sel_i (wbs_sel_i),
-        .wbs_dat_i (wbs_dat_i),
-        .wbs_adr_i (wbs_adr_i),
-        .wbs_ack_o (npu_ack),
-        .wbs_dat_o (npu_dat),
-        .irq       (npu_irq)
+        .wb_clk_i    (wb_clk_i),
+        .wb_rst_i    (wb_rst_i),
+        .wbs_stb_i   (wbs_stb_i),
+        .wbs_cyc_i   (wbs_cyc_i),
+        .wbs_we_i    (wbs_we_i),
+        .wbs_sel_i   (wbs_sel_i),
+        .wbs_dat_i   (wbs_dat_i),
+        .wbs_adr_i   (wbs_adr_i),
+        .wbs_ack_o   (wbs_ack_o),
+        .wbs_dat_o   (wbs_dat_o),
+        .la_data_out (la_data_out),
+        .io_out      (io_out),
+        .io_oeb      (io_oeb),
+        .user_irq    (user_irq)
     );
-
-    // ---- default slave: every other address acks one cycle later and reads 0,
-    // so a stray access can never hang the CPU
-    reg dflt_ack;
-    always @(posedge wb_clk_i) begin
-        if (wb_rst_i) dflt_ack <= 1'b0;
-        else          dflt_ack <= acc && !npu_sel && !dflt_ack;
-    end
-
-    assign wbs_ack_o = npu_ack | dflt_ack;
-    assign wbs_dat_o = npu_ack ? npu_dat : 32'h0;
-
-    // ---- IRQs and tie-offs
-    assign user_irq    = {2'b00, npu_irq};
-    assign la_data_out = 128'h0;
-    assign io_out      = {`MPRJ_IO_PADS{1'b0}};
-    assign io_oeb      = {`MPRJ_IO_PADS{1'b1}};     // all pads are inputs
 endmodule
 `default_nettype wire

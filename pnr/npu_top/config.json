@@ -1,0 +1,85 @@
+{
+  "DESIGN_NAME": "npu_top",
+  "VERILOG_FILES": [
+    "dir::../../rtl/pe_ws_ternary.sv",
+    "dir::../../rtl/array_ternary.sv",
+    "dir::../../rtl/accum_buf.sv",
+    "dir::../../rtl/postproc.sv",
+    "dir::../../rtl/tmr_reg.sv",
+    "dir::../../rtl/abft_check.sv",
+    "dir::../../rtl/core_ternary.sv",
+    "dir::../../rtl/wb_npu.sv",
+    "dir::../../rtl/npu_top.sv"
+  ],
+  "USE_SYNLIG": false,
+  "CLOCK_PORT": "wb_clk_i",
+  "CLOCK_PERIOD": 25,
+  "FP_SIZING": "absolute",
+  "PL_TARGET_DENSITY_PCT": 55,
+  "RUN_LINTER": false,
+  "RUN_KLAYOUT_XOR": false,
+  "RUN_LVS": false,
+  "RUN_MAGIC_DRC": false,
+  "RUN_KLAYOUT_DRC": false,
+  "RUN_IRDROP_REPORT": false,
+  "GRT_ALLOW_CONGESTION": true,
+  "QUIT_ON_SYNTH_CHECKS": false,
+  "MACROS": {
+    "sky130_sram_1kbyte_1rw1r_32x256_8": {
+      "gds": [
+        "pdk_dir::libs.ref/sky130_sram_macros/gds/sky130_sram_1kbyte_1rw1r_32x256_8.gds"
+      ],
+      "lef": [
+        "pdk_dir::libs.ref/sky130_sram_macros/lef/sky130_sram_1kbyte_1rw1r_32x256_8.lef"
+      ],
+      "lib": {
+        "*": [
+          "pdk_dir::libs.ref/sky130_sram_macros/lib/sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib"
+        ]
+      },
+      "instances": {
+        "u_wmem": {
+          "location": [
+            100,
+            100
+          ],
+          "orientation": "N"
+        }
+      },
+      "vh": [
+        "dir::../../rtl/macros/sky130_sram_1kbyte_1rw1r_32x256_8_bb.v"
+      ]
+    }
+  },
+  "PDN_MACRO_CONNECTIONS": [
+    "u_wmem vccd1 vssd1 vccd1 vssd1"
+  ],
+  "FP_MACRO_HORIZONTAL_HALO": 20,
+  "FP_MACRO_VERTICAL_HALO": 20,
+  "CTS_APPLY_NDR": "none",
+  "STA_THREADS": 2,
+  "DRT_THREADS": 2,
+  "RUN_POST_GRT_DESIGN_REPAIR": true,
+  "RUN_POST_GRT_RESIZER_TIMING": true,
+  "SYNTH_HIERARCHY_MODE": "deferred_flatten",
+  "PNR_SDC_FILE": "dir::npu_top.sdc",
+  "SIGNOFF_SDC_FILE": "dir::npu_top.sdc",
+  "MAX_TRANSITION_CONSTRAINT": 1.5,
+  "DIE_AREA": [
+    0,
+    0,
+    2200,
+    2200
+  ],
+  "FP_PIN_ORDER_CFG": "dir::pin_order.cfg",
+  "FP_PDN_MULTILAYER": false,
+  "RT_MAX_LAYER": "met4",
+  "VDD_NETS": [
+    "vccd1"
+  ],
+  "GND_NETS": [
+    "vssd1"
+  ],
+  "MAGIC_DEF_LABELS": false,
+  "//": "Caravel macro: see docs/progress.md (npu_top). Settings from caravel_user_project user_proj_example."
+}
