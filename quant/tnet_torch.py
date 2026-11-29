@@ -29,8 +29,10 @@ def _act_ste(h, s):
 
 def train(sizes, x, y, epochs=10, lr=2e-3, batch=4096, class_w=None, ternary=True,
           calib_epochs=None, pct=0.999, seed=0, wd=0.0, device=None, log=print,
-          x_val=None, y_val=None):
-    """x: int8-valued inputs (n, sizes[0]) as numpy; y: labels. Returns tnet.TernaryMLP."""
+          x_val=None, y_val=None, teacher=None, kd_alpha=0.5, kd_t=2.0):
+    """x: int8-valued inputs (n, sizes[0]) as numpy; y: labels. Returns tnet.TernaryMLP.
+    teacher: optional (n, classes) logits from a bigger float model; the loss then mixes
+    the label loss with KL to the teacher's softened outputs (knowledge distillation)."""
     dev = device or ("cuda" if torch.cuda.is_available() else "cpu")
     g = torch.Generator().manual_seed(seed)
     W = [torch.nn.Parameter(torch.randn(b, a, generator=g) * math.sqrt(2 / a))
@@ -42,6 +44,7 @@ def train(sizes, x, y, epochs=10, lr=2e-3, batch=4096, class_w=None, ternary=Tru
     X = torch.as_tensor(np.asarray(x, np.float32), device=dev)
     Y = torch.as_tensor(np.asarray(y, np.int64), device=dev)
     cw = None if class_w is None else torch.as_tensor(class_w, dtype=torch.float32, device=dev)
+    T = None if teacher is None else torch.as_tensor(np.asarray(teacher, np.float32), device=dev)
     opt = torch.optim.AdamW(W + B, lr=lr, weight_decay=wd)
     steps = epochs * math.ceil(len(X) / batch)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps, pct_start=0.1)
@@ -70,7 +73,12 @@ def train(sizes, x, y, epochs=10, lr=2e-3, batch=4096, class_w=None, ternary=Tru
         tot = 0.0
         for i in range(0, len(X), batch):
             idx = perm[i:i + batch]
-            loss = F.cross_entropy(fwd(X[idx], ep < calib_epochs), Y[idx], weight=cw)
+            z = fwd(X[idx], ep < calib_epochs)
+            loss = F.cross_entropy(z, Y[idx], weight=cw)
+            if T is not None:
+                kd = F.kl_div(F.log_softmax(z / kd_t, 1), F.softmax(T[idx] / kd_t, 1),
+                              reduction="batchmean") * kd_t * kd_t
+                loss = (1 - kd_alpha) * loss + kd_alpha * kd
             opt.zero_grad(set_to_none=True)
             loss.backward()
             opt.step()
@@ -89,3 +97,11 @@ def train(sizes, x, y, epochs=10, lr=2e-3, batch=4096, class_w=None, ternary=Tru
     net.sa = [1.0 / 127] + sa
     net.ternary = ternary
     return net
+
+
+def logits(net, x, device=None):
+    """Float logits of a trained tnet.TernaryMLP (teacher outputs for distillation)."""
+    out = []
+    for i in range(0, len(x), 200_000):
+        out.append(net.forward(np.asarray(x[i:i + 200_000], np.float32))[0])
+    return np.concatenate(out)
