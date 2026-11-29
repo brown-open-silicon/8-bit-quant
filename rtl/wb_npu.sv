@@ -12,6 +12,8 @@
 //                            [8] row-tag or bus-handshake copy flip (TMR, repaired)  [9] accumulator parity (re-run the layer)
 //                            [10] captured bus address or write-data parity (redo the last writes)
 //                            [11] array checksum or A_VEC parity mismatch (re-run the layer)
+//                            [12] postproc copies disagree, or a Q/WIDE word failed parity when read
+//                                 (issue READ for that row again)
 //   0x008  CTRL      W       [0] clear err/ovf (a BIAS parity error stays until BIAS is rewritten)
 //                            [1] clear ERRCNT
 //   0x00C  W_DATA    RW      one weight row: 16 x 2-bit codes, lane n = bits [2n+1:2n]
@@ -22,7 +24,7 @@
 //   0x02C  READ      W       [3:0] acc row -> requantize it; result in Q / WIDE
 //   0x030  W_TILE    W       [3:0] t -> stream weight tile t (WMEM rows 16t..16t+15)
 //   0x034  ERRCNT    R       saturating upset counters (telemetry, docs/radiation.md):
-//                            [7:0] weight 11  [15:8] PP_CFG TMR  [23:16] BIAS/WMEM/accumulator parity, array checksum
+//                            [7:0] weight 11  [15:8] PP_CFG TMR  [23:16] BIAS/WMEM/accumulator/result parity, array/postproc checks
 //                            [31:24] row-tag TMR
 //                            into the array, 1 row/cycle (16 cycles)
 //   0x040  Q0-3      R       16 int8 results, 4 per word (0x040..0x04C)
@@ -231,6 +233,7 @@ module wb_npu #(
     logic [B_W*N-1:0]   bias; // bias setting
     logic [8*N-1:0]     q_res; // result waiting to be read
     logic [32*N-1:0]    wide_res; // result waiting to be read
+    logic [N-1:0]       wide_rp, q_rp; // parity of each result lane, from postproc (checked on read)
     logic               res_ready; // result waiting to be read
 
     // one-cycle command pulses
@@ -333,7 +336,9 @@ module wb_npu #(
 
     // ---- the compute core (weight rows come from W_LOAD or from a W_TILE burst)
     logic w_err, err, ovf, pp_valid;
-    assign err = w_err | cfg_err | bias_err | wmem_err | tag_err | acc_err | bus_err | arr_err;
+    logic pp_perr, res_bad, res_err;
+    logic [N-1:0] wide_par, q_par;
+    assign err = w_err | cfg_err | bias_err | wmem_err | tag_err | acc_err | bus_err | arr_err | res_err;
     logic [32*N-1:0] wide_vec, rd_vec_unused; // wide_vec, 16xint32, the full precision answers
     logic [8*N-1:0]  q_vec; // 16 x int8, the final small answers after the shift, ReLU & Saturates. These are what the next layer uses
     logic            rd_valid_unused;
@@ -348,7 +353,7 @@ module wb_npu #(
         .rd_en, .rd_addr, .rd_valid (rd_valid_unused), .rd_vec (rd_vec_unused),
         .pp_m (pp_use[15:0]), .pp_sh (pp_use[21:16]), .pp_relu (pp_use[24]),
         .pp_bias (bias),
-        .pp_valid, .wide_vec, .q_vec,
+        .pp_valid, .wide_vec, .q_vec, .wide_par, .q_par, .pp_perr,
         .err_clear, .err (w_err), .ovf, .tag_err (tag_tmr_err), .acc_perr, .arr_perr
     );
     assign irq = err | ovf;
@@ -357,7 +362,7 @@ module wb_npu #(
     // stays high, like an unrepaired parity error, counts once), saturate at 255
     logic [31:0] errcnt;
     logic [3:0]  ev, ev_q;
-    assign ev = {tag_tmr_err | hs_err, wmem_bad | (|bias_bad) | acc_perr | arr_perr | av_bad, cfg_tmr_err, w_err};
+    assign ev = {tag_tmr_err | hs_err, wmem_bad | (|bias_bad) | acc_perr | arr_perr | av_bad | pp_perr | res_bad, cfg_tmr_err, w_err};
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             errcnt <= '0; ev_q <= '0;
@@ -375,9 +380,9 @@ module wb_npu #(
     // address decode in front of the load enable of all 640 result flops.)
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            q_res <= '0; wide_res <= '0;
+            q_res <= '0; wide_res <= '0; q_rp <= '0; wide_rp <= '0;
         end else if (pp_valid) begin
-            q_res <= q_vec; wide_res <= wide_vec;
+            q_res <= q_vec; wide_res <= wide_vec; q_rp <= q_par; wide_rp <= wide_par;
         end
     end
     // res_ready clears on rd_en, the registered READ pulse (one cycle after the READ
@@ -406,15 +411,22 @@ module wb_npu #(
 
     logic [31:0] rd_misc, rd_wide, rd_bias;
     logic [1:0]  rd_grp;                  // widx[6:5]: 0 = 0x00-0x1F, 1 = WIDE, 2 = BIAS, 3 = none
+    // result parity travels with the word: rd_wp for rd_wide, rd_qp for a Q word in rd_misc
+    // (rd_qchk), checked as the word goes out (cycle 3)
+    logic        rd_wp, rd_qp, rd_qchk;
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             rd_misc <= '0; rd_wide <= '0; rd_bias <= '0; rd_grp <= '0;
+            rd_wp <= 1'b0; rd_qp <= 1'b0; rd_qchk <= 1'b0;
         end else if (rd_reg) begin
             rd_grp <= widx[6:5];
+            rd_wp   <= (widx[4:0] < N) && wide_rp[widx[LW-1:0]];
+            rd_qchk <= widx[4:2] == 3'b100;                         // 0x10-0x13: Q0-3
+            rd_qp   <= ^q_rp[4*widx[1:0] +: 4];
             case (widx[4:0])
                 5'h00: rd_misc <= ID;
                 // busy also covers a PUSH accepted this cycle that hasn't entered the pipe yet
-                5'h01: rd_misc <= {20'b0, arr_err, bus_err, acc_err, tag_err, wmem_err, bias_err, cfg_err, w_err, res_ready, ovf, err, busy | in_valid | loading};
+                5'h01: rd_misc <= {19'b0, res_err, arr_err, bus_err, acc_err, tag_err, wmem_err, bias_err, cfg_err, w_err, res_ready, ovf, err, busy | in_valid | loading};
                 5'h03: rd_misc <= w_data;
                 5'h05: rd_misc <= a_vec[31:0];
                 5'h06: rd_misc <= a_vec[63:32];
@@ -433,6 +445,14 @@ module wb_npu #(
                      ? (widx[0] ? {16'b0, bias_hi16[widx[LW:1]]} : bias_lo[widx[LW:1]])
                      : '0;
         end
+    end
+
+    // a result word that changed after postproc (wide_vec/q_vec, wide_res/q_res, rd_*)
+    assign res_bad = rd_pend && ((rd_grp == 2'd1 && (^rd_wide) != rd_wp) ||
+                                 (rd_grp == 2'd0 && rd_qchk && (^rd_misc) != rd_qp));
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) res_err <= 1'b0;
+        else        res_err <= pp_perr | res_bad | (res_err & !err_clear);
     end
 
     always_ff @(posedge clk or negedge rst_n) begin

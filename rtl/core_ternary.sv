@@ -54,6 +54,9 @@ module core_ternary #(
     output logic                  pp_valid,
     output logic [32*N-1:0]       wide_vec,
     output logic [8*N-1:0]        q_vec,
+    output logic [N-1:0]          wide_par,   // parity of each wide_vec / q_vec lane
+    output logic [N-1:0]          q_par,
+    output logic                  pp_perr,    // pulse: postproc copies disagree (postproc.sv)
     // status
     input  logic                  err_clear,
     output logic                  err,        // bit-flipped weight seen (code 11)
@@ -138,6 +141,7 @@ module core_ternary #(
         .m (pp_m), .sh (pp_sh), .relu (pp_relu), .bias_vec (pp_bias),
         .in_valid (rd_valid), .in_vec (rd_vec),
         .busy (pp_busy),
-        .out_valid (pp_valid), .wide_vec, .q_vec
+        .out_valid (pp_valid), .wide_vec, .q_vec, .wide_par, .q_par,
+        .perr (pp_perr)
     );
 endmodule

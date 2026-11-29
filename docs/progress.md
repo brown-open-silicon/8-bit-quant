@@ -42,6 +42,7 @@ Every item below has a commit, and every RTL change has a test in `tb/`. `make s
 | STATUS | [9] | accumulator parity. Re-run the layer |
 | STATUS | [10] | captured address or write data failed parity. Redo the last writes |
 | STATUS | [11] | array checksum or A_VEC parity. Re-run the layer |
+| STATUS | [12] | postproc copies disagree, or a Q/WIDE word failed parity when read. Issue READ for that row again |
 | CTRL | [1] | clear ERRCNT |
 | ERRCNT (0x034) | [7:0] [15:8] [23:16] [31:24] | weight `11`, PP_CFG TMR, BIAS/WMEM parity, row-tag TMR |
 

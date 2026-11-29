@@ -17,6 +17,8 @@
 11. adr_parity:      a flipped captured address bit is reported in STATUS[10].
 12. dat_parity:      a flipped captured write-data bit is reported in STATUS[10].
 13. avec_parity:     a flip in a stored A_VEC word is caught on PUSH, STATUS[11].
+14. result_check:    postproc's two copies disagree, the captured row fails parity, or a
+                     stored Q/WIDE word fails parity on read: STATUS[12]; READ again fixes it.
 """
 import json
 import random
@@ -27,7 +29,7 @@ import cocotb.utils
 from cocotb.clock import Clock
 from cocotb.triggers import FallingEdge, RisingEdge
 
-from npu_driver import (A_VEC, ARR_ERR, PUSH, BUS_ERR, ERRCNT, BIAS, BIAS_ERR, CFG_ERR, CTRL, ERR, ID, W_ERR, WMEM, WMEM_ERR, Npu, PP_CFG,
+from npu_driver import (A_VEC, ARR_ERR, RES_ERR, READ, PUSH, BUS_ERR, ERRCNT, BIAS, BIAS_ERR, CFG_ERR, CTRL, ERR, ID, W_ERR, WMEM, WMEM_ERR, Npu, PP_CFG,
                         STATUS, W_DATA)
 
 VECTORS = Path(__file__).parent / "vectors"
@@ -281,3 +283,64 @@ async def avec_parity(dut):
     await npu.wait_idle()
     st = await npu.read(STATUS)
     assert st & ARR_ERR and st & ERR, f"STATUS = {st:#x}"
+
+
+@cocotb.test()
+async def result_check(dut):
+    npu = await reset(dut)
+    rng = random.Random(14)
+    N = 16
+    w = [[rng.choice([0, 1, 2]) for _ in range(N)] for _ in range(N)]
+    a = [rng.randint(-100, 100) for _ in range(N)]
+    await npu.configure(3, 2, False, [1000 * n - 7000 for n in range(N)])
+    await npu.load_weights(w)
+    await npu.push(a, 0, True)
+    await npu.wait_idle()
+    want = await npu.read_row(0, wide=True)
+    want_q = await npu.read_row(0)
+    assert await npu.read(STATUS) & ERR == 0, "clean READ raised an error"
+    pp = dut.u_core.u_pp
+
+    async def strike_when(sig, path, bit):
+        while True:
+            await FallingEdge(dut.wb_clk_i)
+            if int(sig.value):
+                break
+        h = pp
+        for part in path:
+            h = getattr(h, part) if isinstance(part, str) else h[part]
+        h.value = int(h.value) ^ (1 << bit)
+
+    async def check(name, strike, wide=True):
+        if strike:
+            cocotb.start_soon(strike)
+        got = await npu.read_row(0, wide=wide)
+        st = await npu.read(STATUS)
+        assert st & RES_ERR and st & ERR, f"{name}: STATUS = {st:#x}"
+        await npu.write(CTRL, 1)
+        assert await npu.read_row(0, wide=wide) == (want if wide else want_q), f"{name}: READ again is wrong"
+        assert await npu.read(STATUS) & ERR == 0, f"{name}: error stuck after READ again"
+        return got
+
+    # copy b only: the outputs stay right, the compare catches it
+    await check("copy b y2", strike_when(pp.v2, ["g_lane", 0, "u_b", "y2"], 5))
+    # the captured row feeds both copies: only its parity can see this
+    got = await check("acc_q", strike_when(pp.run, ["acc_q"], 32 * 15 + 3))
+    assert got != want, "the acc_q flip should have changed lane 15"
+    # stored results: caught on the way out
+    for name, path, bit, wide in [("wide_res", "wide_res", 32 * 6 + 9, True),
+                                  ("q_res", "q_res", 8 * 9 + 1, False)]:
+        await npu.write(READ, 0)
+        while not await npu.read(STATUS) & 8:
+            pass
+        h = getattr(dut, path)
+        h.value = int(h.value) ^ (1 << bit)
+        st = 0
+        if wide:
+            got = [await npu.read(0x080 + 4 * n) for n in range(N)]
+        else:
+            got = [await npu.read(0x040 + 4 * i) for i in range(4)]
+        st = await npu.read(STATUS)
+        assert st & RES_ERR, f"{name}: STATUS = {st:#x}"
+        await npu.write(CTRL, 1)
+        assert await npu.read_row(0, wide=wide) == (want if wide else want_q), f"{name}: READ again is wrong"

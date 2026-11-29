@@ -54,7 +54,8 @@ def sites():
                     ("w_row", 4), ("in_addr", 4), ("rd_addr", 4), ("in_first", 1),
                     ("rd_misc", 32), ("rd_wide", 32), ("rd_bias", 32), ("rd_grp", 2),
                     ("res_ready", 1), ("cfg_err", 1), ("bias_err", 1), ("wmem_err", 1),
-                    ("tag_err", 1), ("acc_err", 1), ("bus_err", 1), ("arr_err", 1), ("adr_par", 1), ("dat_par", 1), ("av_par", 4), ("pp_use", 25)]:
+                    ("tag_err", 1), ("acc_err", 1), ("bus_err", 1), ("arr_err", 1), ("adr_par", 1), ("dat_par", 1), ("av_par", 4), ("pp_use", 25),
+                    ("wide_rp", 16), ("q_rp", 16), ("rd_wp", 1), ("rd_qp", 1), ("rd_qchk", 1), ("res_err", 1)]:
         add("bus/ctrl", name, w)
     for name, w in [("w_data", 32), ("a_vec", 128), ("q_res", 128), ("wide_res", 512)]:
         add("data regs", name, w)
@@ -83,7 +84,7 @@ def sites():
     for k in range(N):
         add("array checksum", f"u_core.u_array.g_apar[{k}].ph", N + k)
     add("array checksum", "u_core.u_array.a_perr", 1)
-    add("PE pipeline", "u_core.u_array.vsr", LAT)            # unused since the TMR tag valid replaced it
+    add("PE pipeline", "u_core.u_array.vsr", LAT)            # gates the activation parity check
     add("bus/ctrl", "u_core.u_array.err", 1)
     add("array checksum", "u_core.u_abft.wsum", 6, N)
     add("array checksum", "u_core.u_abft.prod", 16, N)
@@ -102,8 +103,10 @@ def sites():
         add("accumulator", f"u_core.u_acc.{name}", w)
     for name, w in [("acc_q", 512), ("g", 4), ("g0", 4), ("g1", 4), ("g2", 4), ("run", 1),
                     ("v0", 1), ("v1", 1), ("v2", 1), ("out_valid", 1), ("wide_vec", 512),
-                    ("q_vec", 128), ("g_lane[0].acc", 32), ("g_lane[0].b", 48),
-                    ("g_lane[0].s1", 50), ("g_lane[0].y2", 50)]:
+                    ("q_vec", 128), ("acc_qp", 16), ("wide_par", 16), ("q_par", 16),
+                    ("perr", 1), ("g_lane[0].ap0", 1)] + [
+                    (f"g_lane[0].u_{c}.{r}", w) for c in "ab"
+                    for r, w in [("acc", 32), ("b", 48), ("s1", 50), ("y2", 50)]]:
         add("postproc", f"u_core.u_pp.{name}", w)
     return s
 

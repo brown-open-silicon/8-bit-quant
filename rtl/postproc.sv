@@ -19,6 +19,17 @@
 // of the multiplier in the same cycle. Round/shift and saturate used to share one cycle and missed timing at
 // the slow corner (issue #6, path 2), so they are split.
 // Do not assert in_valid again until out_valid (busy = 1 while working).
+//
+// Radiation (docs/radiation.md): these registers held the last silent errors in the
+// fault campaign, so each lane is computed twice and compared:
+//   - stages 0-2 (acc, bias, product, y2) run in two copies (pp_lane, kept apart in
+//     synthesis); y2 is compared at stage 3
+//   - the captured row acc_q feeds both copies, so it keeps one parity bit per lane,
+//     checked when the lane is selected
+//   - every result word leaves with a parity bit (wide_par, q_par) that travels with
+//     it to the bus and is checked when the CPU reads it (wb_npu)
+// perr pulses on either check. Recovery: issue READ for the row again (the
+// accumulator still holds it).
 module postproc #(
     parameter int N     = 16,
     parameter int P     = 1,
@@ -40,7 +51,10 @@ module postproc #(
     output logic                      busy,
     output logic                      out_valid,
     output logic        [32*N-1:0]    wide_vec,   // lane n: signed int32
-    output logic        [8*N-1:0]     q_vec       // lane n: signed int8
+    output logic        [8*N-1:0]     q_vec,      // lane n: signed int8
+    output logic        [N-1:0]       wide_par,   // even parity of each wide_vec lane
+    output logic        [N-1:0]       q_par,      // even parity of each q_vec lane
+    output logic                      perr        // pulse: the two copies disagree, or acc_q failed parity
 );
     localparam int G   = N / P;                   // groups (cycles) per row
     localparam int GW  = (G > 1) ? $clog2(G) : 1;
@@ -48,11 +62,12 @@ module postproc #(
 
     // ---- sequencing: group g enters stage 0, g0 in stage 1, g1 in stage 2, g2 in stage 3
     logic [ACC_W*N-1:0] acc_q;
+    logic [N-1:0]       acc_qp;                   // parity of each acc_q lane, taken at capture
     logic [GW-1:0]      g, g0, g1, g2;
     logic               run, v0, v1, v2;
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            acc_q <= '0; g <= '0; g0 <= '0; g1 <= '0; g2 <= '0;
+            acc_q <= '0; acc_qp <= '0; g <= '0; g0 <= '0; g1 <= '0; g2 <= '0;
             run <= 1'b0; v0 <= 1'b0; v1 <= 1'b0; v2 <= 1'b0; out_valid <= 1'b0;
         end else begin
             out_valid <= v2 && (g2 == GW'(G - 1));
@@ -64,6 +79,7 @@ module postproc #(
             g0 <= g;
             if (in_valid) begin
                 acc_q <= in_vec; g <= '0; run <= 1'b1;
+                for (int n = 0; n < N; n++) acc_qp[n] <= ^in_vec[ACC_W*n +: ACC_W];
             end else if (run) begin
                 if (g == GW'(G - 1)) run <= 1'b0;
                 else                 g   <= g + 1'b1;
@@ -76,32 +92,36 @@ module postproc #(
     logic signed [S_W-1:0] rnd;
     assign rnd = (sh == 0) ? '0 : (S_W'(1) <<< (sh - 1));
 
+    logic [P-1:0] lane_bad;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) perr <= 1'b0;
+        else        perr <= |lane_bad;
+    end
+
     genvar p;
     generate
         for (p = 0; p < P; p++) begin : g_lane
-            // stage 0: select lane g*P + p (registered)
+            // stages 0-2, twice. Copy a drives the outputs; copy b is only compared.
             logic signed [ACC_W-1:0] acc;
-            logic signed [B_W-1:0]   b;
-            logic signed [S_W-1:0]   s1, y, y2;
+            logic signed [S_W-1:0]   y2, y2_b;
+            logic                    ap0;            // stored parity of the lane copy a selected
             always_ff @(posedge clk or negedge rst_n) begin
-                if (!rst_n) begin acc <= '0; b <= '0; end
-                else begin
-                    acc <= acc_q[ACC_W * (g * P + p) +: ACC_W];
-                    b   <= bias_vec[B_W * (g * P + p) +: B_W];
-                end
+                if (!rst_n) ap0 <= 1'b0;
+                else        ap0 <= acc_qp[g * P + p];
             end
-            // stage 1: multiply + bias
-            always_ff @(posedge clk or negedge rst_n) begin
-                if (!rst_n) s1 <= '0;
-                else        s1 <= S_W'(acc) * S_W'(m) + S_W'(b);
-            end
-
-            // stage 2: round, shift (registered into y2)
-            assign y = (s1 + rnd) >>> sh;
-            always_ff @(posedge clk or negedge rst_n) begin
-                if (!rst_n) y2 <= '0;
-                else        y2 <= y;
-            end
+            pp_lane #(.ACC_W(ACC_W), .M_W(M_W), .B_W(B_W), .SH_W(SH_W), .S_W(S_W)) u_a (
+                .clk, .rst_n, .m, .sh, .rnd,
+                .acc_in (acc_q[ACC_W * (g * P + p) +: ACC_W]),
+                .b_in   (bias_vec[B_W * (g * P + p) +: B_W]),
+                .acc, .y2
+            );
+            pp_lane #(.ACC_W(ACC_W), .M_W(M_W), .B_W(B_W), .SH_W(SH_W), .S_W(S_W)) u_b (
+                .clk, .rst_n, .m, .sh, .rnd,
+                .acc_in (acc_q[ACC_W * (g * P + p) +: ACC_W]),
+                .b_in   (bias_vec[B_W * (g * P + p) +: B_W]),
+                .acc (), .y2 (y2_b)
+            );
+            assign lane_bad[p] = (v0 && ((^acc) != ap0)) || (v2 && (y2 != y2_b));
 
             // stage 3: saturate, clamp -> lane g2*P + p
             logic signed [31:0] w_sat;
@@ -120,12 +140,55 @@ module postproc #(
                     for (int i = 0; i < G; i++) begin
                         wide_vec[32 * (i * P + p) +: 32] <= '0;
                         q_vec[8 * (i * P + p) +: 8]      <= '0;
+                        wide_par[i * P + p]              <= 1'b0;
+                        q_par[i * P + p]                 <= 1'b0;
                     end
                 end else if (v2) begin
                     wide_vec[32 * (g2 * P + p) +: 32] <= w_sat;
                     q_vec[8 * (g2 * P + p) +: 8]      <= q_sat;
+                    wide_par[g2 * P + p]              <= ^w_sat;
+                    q_par[g2 * P + p]                 <= ^q_sat;
                 end
             end
         end
     endgenerate
+endmodule
+
+// One copy of stages 0-2 of a postproc lane. keep_hierarchy keeps synthesis from
+// merging the two copies (they have the same inputs), like tmr_copy.
+(* keep_hierarchy *)
+module pp_lane #(
+    parameter int ACC_W = 32,
+    parameter int M_W   = 16,
+    parameter int B_W   = 48,
+    parameter int SH_W  = 6,
+    parameter int S_W   = ACC_W + M_W + 2
+) (
+    input  logic                    clk,
+    input  logic                    rst_n,
+    input  logic signed [M_W-1:0]   m,
+    input  logic        [SH_W-1:0]  sh,
+    input  logic signed [S_W-1:0]   rnd,
+    input  logic signed [ACC_W-1:0] acc_in,
+    input  logic signed [B_W-1:0]   b_in,
+    output logic signed [ACC_W-1:0] acc,
+    output logic signed [S_W-1:0]   y2
+);
+    // stage 0: selected lane (registered)
+    logic signed [B_W-1:0] b;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin acc <= '0; b <= '0; end
+        else begin acc <= acc_in; b <= b_in; end
+    end
+    // stage 1: multiply + bias
+    logic signed [S_W-1:0] s1;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) s1 <= '0;
+        else        s1 <= S_W'(acc) * S_W'(m) + S_W'(b);
+    end
+    // stage 2: round, shift
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) y2 <= '0;
+        else        y2 <= (s1 + rnd) >>> sh;
+    end
 endmodule
