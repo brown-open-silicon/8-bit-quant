@@ -129,6 +129,15 @@ no cells at all.
 - **97 antenna violations remain**, all on `npu_top` input pins: `sram_dout0/1` 64, Wishbone inputs 33. Jumpers
   can't fix them, because the macro's LEF has no diode area on those pins.
 - **Fix (r16):** `DIODE_ON_PORTS: "in"` in `npu_top`, which puts a diode on every input port inside the macro.
+**w4/w5 (r16 views):**
+- **w4 failed global routing** (GRT-0116, about 4,300 overflowed slots, nearly all met3), the same failure as w3.
+  The configs match w2's. The difference is r16's met4 blockage along the macro's top edge (y≈2090), next to the
+  SRAM pins. Overall routing use is about 2%, so the congestion is local.
+- **w5:** `GRT_ADJUSTMENT` 0.1 and `GRT_ALLOW_CONGESTION`, so the detailed router settles it.
+  - Routing DRC 0, **antenna 0** (the input diodes worked), LVS 0 errors, KLayout DRC 0.
+  - Timing met at every corner: setup +1.90 ns, hold +0.26 ns.
+  - Magic DRC/XOR: the same SRAM-only counts as w2.
+  - The ~9.5k slew, 557 cap and 6.5k fanout violations are all inside `npu_top`.
 - **First cf-precheck (w1 GDS by mistake; the copy in `gds/` was not updated to w2):** 9 of 13 checks pass.
   - KLayout BEOL: 264 `mcon.CON.10`, all inside OpenRAM SRAM cells (the known foundry SRAM layout).
   - KLayout FEOL: 3 `licon.SP.6` inside the SRAM bitcell, plus w1's 34 n-well spacing errors (gone in w2).
@@ -142,6 +151,6 @@ no cells at all.
 
 - **Caravel sign-off:**
   - Clean wrapper DRC/LVS (w2).
-  - w4: the wrapper with r16 views (running). Then copy its final GDS/netlists into the project and rerun cf-precheck.
+  - cf-precheck on w5 (running).
   - Ask ChipFoundry whether the OpenRAM SRAM's `mcon.CON.10`/`licon.SP.6` hits are waived.
 - **Workload (#11):** a team decision; nothing done here.
