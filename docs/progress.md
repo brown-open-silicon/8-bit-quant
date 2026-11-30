@@ -71,8 +71,14 @@ on met4 only, and the SRAM outside the macro.
 | r14 | + reset synchronizer, checksum stage, `res_ready`/`ld_v` TMR; default margins | +8.97 | −0.35 | −0.56 | −0.15 | −0.47 | 8,657 |
 | r14b | as r14, die 2400 µm, density 45% | +8.31 | −0.03 | −0.19 | +0.13 | −0.60 | 8,558 |
 | **r14c** | as r14, setup margins 0.4/0.3, `DELAY 2` | +8.07 | **+5.05** | **+4.95** | **+5.23** | −0.81 | 9,451 |
-| r15 | r14c settings by default, + hold margins 0.4/0.3, 80% hold-buffer budget; loader TMR, second `pp_use` (b: hold margins 0.6/0.5; c: die 2400, density 45%) | running | | | | | |
-| r16 | r15 + `bias_en` one-hot check + diodes on input ports | running | | | | | |
+| r15 | r14c settings, + hold margins 0.4/0.3, 80% hold-buffer budget; loader TMR, second `pp_use` | +7.80 | +3.43 | +2.94 | +4.03 | −0.22 | 9,226 |
+| r15b | as r15, hold margins 0.6/0.5 | +6.29 | +1.17 | +0.71 | +1.67 | +0.01 | 10,118 |
+| r15c | as r15, die 2400 µm, density 45% | +8.24 | +4.50 | +4.07 | +5.01 | −0.22 | 9,389 |
+| **r16** | r15 + `bias_en` one-hot check + diodes on input ports (2100 µm) | +7.38 | **+3.81** | **+3.80** | **+3.84** | −0.20 | 9,456 |
+
+r16 is the candidate final block. Its hold failures (worst −0.20 ns at max_tt) are on input ports, from the
+source-latency pessimism at the macro boundary; the wrapper-level STA is the hold sign-off. r15c's 2400 µm die
+was dropped because the wrapper could not route around it (GRT-0116 congestion in w3/w3b, even with the SRAM moved).
 
 - **The r6 jump** came mostly from timing repair after global routing. Before it, the tool only repaired with pre-route wire estimates, then added about 19k hold buffers that made the slow paths worse.
 - **r7 never finished.** Cell area grew 13% (1.23 → 1.39 mm^2) with the radiation hardware, and wire length grew 18%. After 83 minutes the router was still at 123 DRC violations, and it was killed at 7.2 GB (Docker's limit is 7.75 GB). r8 gives it more room and uses fewer threads.
@@ -123,6 +129,11 @@ no cells at all.
 - **97 antenna violations remain**, all on `npu_top` input pins: `sram_dout0/1` 64, Wishbone inputs 33. Jumpers
   can't fix them, because the macro's LEF has no diode area on those pins.
 - **Fix (r16):** `DIODE_ON_PORTS: "in"` in `npu_top`, which puts a diode on every input port inside the macro.
+- **First cf-precheck (w1 GDS by mistake; the copy in `gds/` was not updated to w2):** 9 of 13 checks pass.
+  - KLayout BEOL: 264 `mcon.CON.10`, all inside OpenRAM SRAM cells (the known foundry SRAM layout).
+  - KLayout FEOL: 3 `licon.SP.6` inside the SRAM bitcell, plus w1's 34 n-well spacing errors (gone in w2).
+  - LVS and OEB never ran: the container's default `PDK` is gf180mcuD, so netgen got the wrong setup. The
+    precheck script now exports `PDK=sky130A`.
 - **Precheck setup fixes:**
   - GPIO 5–37 set to management modes (`pnr/caravel/user_defines.v`; the NPU uses no pads);
   - golden `user_project_wrapper_empty.gds` unpacked.
@@ -131,6 +142,6 @@ no cells at all.
 
 - **Caravel sign-off:**
   - Clean wrapper DRC/LVS (w2).
-  - Swap in the final `npu_top` views (r15, then one more run with the `bias_en` check).
-  - Run cf-precheck.
+  - w4: the wrapper with r16 views (running). Then copy its final GDS/netlists into the project and rerun cf-precheck.
+  - Ask ChipFoundry whether the OpenRAM SRAM's `mcon.CON.10`/`licon.SP.6` hits are waived.
 - **Workload (#11):** a team decision; nothing done here.
