@@ -71,7 +71,8 @@ on met4 only, and the SRAM outside the macro.
 | r14 | + reset synchronizer, checksum stage, `res_ready`/`ld_v` TMR; default margins | +8.97 | −0.35 | −0.56 | −0.15 | −0.47 | 8,657 |
 | r14b | as r14, die 2400 µm, density 45% | +8.31 | −0.03 | −0.19 | +0.13 | −0.60 | 8,558 |
 | **r14c** | as r14, setup margins 0.4/0.3, `DELAY 2` | +8.07 | **+5.05** | **+4.95** | **+5.23** | −0.81 | 9,451 |
-| r15 | r14c settings by default, + hold margins 0.4/0.3, 80% hold-buffer budget; loader TMR, second `pp_use` | next | | | | | |
+| r15 | r14c settings by default, + hold margins 0.4/0.3, 80% hold-buffer budget; loader TMR, second `pp_use` (b: hold margins 0.6/0.5; c: die 2400, density 45%) | running | | | | | |
+| r16 | r15 + `bias_en` one-hot check + diodes on input ports | running | | | | | |
 
 - **The r6 jump** came mostly from timing repair after global routing. Before it, the tool only repaired with pre-route wire estimates, then added about 19k hold buffers that made the slow paths worse.
 - **r7 never finished.** Cell area grew 13% (1.23 → 1.39 mm^2) with the radiation hardware, and wire length grew 18%. After 83 minutes the router was still at 123 DRC violations, and it was killed at 7.2 GB (Docker's limit is 7.75 GB). r8 gives it more room and uses fewer threads.
@@ -114,8 +115,17 @@ DEF and 180 µm met4/met5 power straps.
 - **LVS doesn't match (433 errors), and the cause is the same.** The detailed router fixed 97 antenna
   violations with 509 diodes, but the wrapper has no cell rows, taps or power rails, so those diodes sit in
   untapped wells with unconnected power pins.
-- **w2:** antenna repair by layer jumpers only (`DRT_/GRT_ANTENNA_REPAIR_JUMPER_ONLY`), so no cells at all at the
-  wrapper level.
+**w2:** antenna repair by layer jumpers only (`DRT_/GRT_ANTENNA_REPAIR_JUMPER_ONLY`), so the wrapper level has
+no cells at all.
+- **LVS matches (0 errors).** KLayout DRC is 0 and Magic DRC is 2,832,828, all inside the SRAM (the w1 count
+  there).
+- **Timing still met:** +3.66 ns setup, +0.058 ns hold.
+- **97 antenna violations remain**, all on `npu_top` input pins: `sram_dout0/1` 64, Wishbone inputs 33. Jumpers
+  can't fix them, because the macro's LEF has no diode area on those pins.
+- **Fix (r16):** `DIODE_ON_PORTS: "in"` in `npu_top`, which puts a diode on every input port inside the macro.
+- **Precheck setup fixes:**
+  - GPIO 5–37 set to management modes (`pnr/caravel/user_defines.v`; the NPU uses no pads);
+  - golden `user_project_wrapper_empty.gds` unpacked.
 
 ## Open
 
