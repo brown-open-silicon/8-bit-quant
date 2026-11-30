@@ -75,7 +75,6 @@ on met4 only, and the SRAM outside the macro.
 | r15b | as r15, hold margins 0.6/0.5 | +6.29 | +1.17 | +0.71 | +1.67 | +0.01 | 10,118 |
 | r15c | as r15, die 2400 µm, density 45% | +8.24 | +4.50 | +4.07 | +5.01 | −0.22 | 9,389 |
 | **r16** | r15 + `bias_en` one-hot check + diodes on input ports (2100 µm) | +7.38 | **+3.81** | **+3.80** | **+3.84** | −0.20 | 9,456 |
-
 | r17 | r16 + a second `RepairDesignPostGRT` right after antenna repair, post-GRT slew/cap margins 10% → 30% (b: one more repair after `ResizerTimingPostGRT`) | running | | | | | |
 
 r16 is the candidate final block. Its hold failures (worst −0.20 ns at max_tt) are on input ports, from the
