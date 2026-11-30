@@ -97,9 +97,30 @@ on met4 only, and the SRAM outside the macro.
   look before sign-off.
 - **Earlier hold violations** of −0.1 to −0.35 ns remained on the bus input pins at ss. They come from the tool's default 5 ns input delay, so check them against Caravel's real wrapper timing.
 
+## Wrapper (`user_project_wrapper`, Caravel template on Oscar)
+
+Two macros, no logic: `npu_top` (r14c views) at (60, 15) and the SRAM at (860, 2400), with the template's fixed
+DEF and 180 µm met4/met5 power straps.
+
+**w1:**
+- **Timing passes at every corner.** Worst setup is +3.25 ns (max_ss) and worst hold +0.058 ns (max_ff),
+  with Caravel's boundary timing.
+- **Power grid and routing are clean.** 0 power-grid violations and 0 routing DRC errors.
+- **Magic DRC: 2,833,002 errors, all but 174 inside the SRAM.**
+  - The SRAM errors are expected. Magic can't read some of the OpenRAM layout's layers, and the macro is a
+    foundry-provided, known-good block. The 2.8M XOR differences come from the same cause.
+  - The 174 outside are n-well rules (nwell.4: no tap; nwell.2a: spacing). KLayout's 34 errors are the same
+    nwell.2a cases.
+- **LVS doesn't match (433 errors), and the cause is the same.** The detailed router fixed 97 antenna
+  violations with 509 diodes, but the wrapper has no cell rows, taps or power rails, so those diodes sit in
+  untapped wells with unconnected power pins.
+- **w2:** antenna repair by layer jumpers only (`DRT_/GRT_ANTENNA_REPAIR_JUMPER_ONLY`), so no cells at all at the
+  wrapper level.
+
 ## Open
 
-- **Caravel hardening and precheck:**
-  - Needs the official `caravel_user_project` template (fixed wrapper DEF, pin order).
-  - Then harden `wb_npu` as a macro inside `user_project_wrapper` and run precheck.
+- **Caravel sign-off:**
+  - Clean wrapper DRC/LVS (w2).
+  - Swap in the final `npu_top` views (r15, then one more run with the `bias_en` check).
+  - Run cf-precheck.
 - **Workload (#11):** a team decision; nothing done here.
