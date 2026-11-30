@@ -143,6 +143,14 @@ no cells at all.
   - KLayout FEOL: 3 `licon.SP.6` inside the SRAM bitcell, plus w1's 34 n-well spacing errors (gone in w2).
   - LVS and OEB never ran: the container's default `PDK` is gf180mcuD, so netgen got the wrong setup. The
     precheck script now exports `PDK=sky130A`.
+- **cf-precheck on w5: 11 of 13 checks pass**, including LVS and OEB.
+  - **The two failures are inside the SRAM:** KLayout BEOL has 264 `MR_mcon.CON.10` and FEOL has 3
+    `MR_licon.SP.6`. They are all in OpenRAM cells (replica columns and bitcells), not in anything we placed.
+  - **KLayout 0.30.8 crashes on the FEOL deck when multithreaded** (signal 11). cf-precheck passes
+    `thr=os.cpu_count()`. Before the crash it reported 34 phantom `MR_nwell.SP.1` hits at a spot with no
+    n-well. Single-threaded, there's no crash and no n-well hits. Our copy reads `PRECHECK_THR` (set it to 1).
+  - **The earlier OEB "missing CDL" failure was left over from the gf180 run.** Clear `precheck_results/tmp*`
+    after changing the PDK.
 - **Precheck setup fixes:**
   - GPIO 5–37 set to management modes (`pnr/caravel/user_defines.v`; the NPU uses no pads);
   - golden `user_project_wrapper_empty.gds` unpacked.
@@ -151,6 +159,5 @@ no cells at all.
 
 - **Caravel sign-off:**
   - Clean wrapper DRC/LVS (w2).
-  - cf-precheck on w5 (running).
-  - Ask ChipFoundry whether the OpenRAM SRAM's `mcon.CON.10`/`licon.SP.6` hits are waived.
+  - Ask ChipFoundry whether the OpenRAM SRAM's MR-deck hits are waived (the only precheck failures left).
 - **Workload (#11):** a team decision; nothing done here.
