@@ -75,7 +75,9 @@ on met4 only, and the SRAM outside the macro.
 | r15b | as r15, hold margins 0.6/0.5 | +6.29 | +1.17 | +0.71 | +1.67 | +0.01 | 10,118 |
 | r15c | as r15, die 2400 µm, density 45% | +8.24 | +4.50 | +4.07 | +5.01 | −0.22 | 9,389 |
 | **r16** | r15 + `bias_en` one-hot check + diodes on input ports (2100 µm) | +7.38 | **+3.81** | **+3.80** | **+3.84** | −0.20 | 9,456 |
-| r17 | r16 + a second `RepairDesignPostGRT` right after antenna repair, post-GRT slew/cap margins 10% → 30% (b: one more repair after `ResizerTimingPostGRT`) | running | | | | | |
+| r17 | r16 + a second `RepairDesignPostGRT` right after antenna repair, post-GRT slew/cap margins 10% → 30% | | +3.94 | +3.96 | | −0.23 | 9,231 |
+| r17b | r17 + one more repair after `ResizerTimingPostGRT` | | +4.08 | +4.10 | | −0.22 | 9,345 |
+| r18 | r17, slew/cap margins 60/50% at both repair stages, max wire 400 µm (b: no wire cap; c: 250 µm) | running | | | | | |
 
 r16 is the candidate final block. Its hold failures (worst −0.20 ns at max_tt) are on input ports, from the
 source-latency pessimism at the macro boundary; the wrapper-level STA is the hold sign-off. r15c's 2400 µm die
@@ -143,7 +145,11 @@ no cells at all.
   - The post-GRT repair leaves 0 slew/cap violations. Then antenna repair adds 3,655 diodes and detailed routing
     1,183 more, after the repair has run. Real RC is also heavier than the GRT estimate.
   - 489 driver pins violate (90 are hold delay buffers), with ~10 diode loads per net. The median is −0.20 ns.
-  - r17 reruns the repair after the diodes go in, with more margin.
+  - r17 reran the repair after the diodes and barely moved the count (9,456 → 9,231). The extra repair saw only
+    291 violations with estimated parasitics and fixed them, so the real gap is between the GRT estimate and
+    the extracted RC. Example: a `nand4_1` drives sinks up to 300 µm away; the estimate is fine, the routed net
+    (detoured on met2) reaches 4.3 ns at max_ss.
+  - r18 repairs to a 0.6 ns target (60% margin) and caps wire length, to cover the ~3× estimate error.
 - **First cf-precheck (w1 GDS by mistake; the copy in `gds/` was not updated to w2):** 9 of 13 checks pass.
   - KLayout BEOL: 264 `mcon.CON.10`, all inside OpenRAM SRAM cells (the known foundry SRAM layout).
   - KLayout FEOL: 3 `licon.SP.6` inside the SRAM bitcell, plus w1's 34 n-well spacing errors (gone in w2).
