@@ -77,9 +77,20 @@ on met4 only, and the SRAM outside the macro.
 | **r16** | r15 + `bias_en` one-hot check + diodes on input ports (2100 µm) | +7.38 | **+3.81** | **+3.80** | **+3.84** | −0.20 | 9,456 |
 | r17 | r16 + a second `RepairDesignPostGRT` right after antenna repair, post-GRT slew/cap margins 10% → 30% | | +3.94 | +3.96 | | −0.23 | 9,231 |
 | r17b | r17 + one more repair after `ResizerTimingPostGRT` | | +4.08 | +4.10 | | −0.22 | 9,345 |
-| r18 | r17, slew/cap margins 60/50% at both repair stages, max wire 400 µm (b: no wire cap; c: 250 µm) | running | | | | | |
+| r18 | r17, slew/cap margins 60/50% at both repair stages, max wire 400 µm | | +0.33 | −0.20 | | −0.51 | 106 |
+| r18b | as r18, no wire-length cap | | +0.38 | −0.13 | | −0.46 | 290 |
+| r18c | as r18, max wire 250 µm | +7.25 | +0.19 | −0.32 | +0.59 | −0.20 | 21 |
+| **r19** | r18c + per-row TMR reset release in the array | +6.96 | **+0.92** | **+0.40** | **+1.32** | −0.23 | **30** |
+| r19b | r18 + per-row reset release | +8.13 | +0.88 | +0.37 | +1.26 | −0.55 | 109 |
 
-r16 is the candidate final block. Its hold failures (worst −0.20 ns at max_tt) are on input ports, from the
+r19 is the candidate final block. Slew violations fell from ~9,200 to 30 once repair aimed at a 0.6 ns target
+(60% margin) and wires over 250 µm were buffered: the post-GRT estimates were about 3× optimistic against
+extracted RC, so repairing to the 1.5 ns limit left most nets over it. Capping wire length turned `rst_n`
+(every array flop, one net across the die) into ~36 buffers in series, and recovery failed by 0.32 ns at
+max_ss in r18c; r19 gives each array row its own triple-voted reset synchronizer. Reg-to-reg hold is clean
+(+0.22 ns); the remaining hold failures are on input ports, as below.
+
+r16 was the previous candidate. Its hold failures (worst −0.20 ns at max_tt) are on input ports, from the
 source-latency pessimism at the macro boundary; the wrapper-level STA is the hold sign-off. r15c's 2400 µm die
 was dropped because the wrapper could not route around it (GRT-0116 congestion in w3/w3b, even with the SRAM moved).
 
