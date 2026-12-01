@@ -122,14 +122,22 @@ module wb_npu #(
     assign bias_wr = wr && widx >= 7'h40 && widx < 7'h40 + 2 * N;
     assign rd_reg  = req && !we_q && !mem_sel;
 
+    // The capture flops load every idle cycle, enabled only by internal state (cap_en);
+    // the bus request (stb/cyc and npu_top's address decode) sets just `act`. With the
+    // request as the load enable of ~70 flops, the pins -> decode -> enable fanout plus
+    // the block's hold-delay cells missed setup by 0.99 ns in the wrapper (w6). Nothing
+    // reads adr_q/dat_q/we_q/sel_q unless act or a *_pend flag is set, and those stop
+    // the loading, so the idle-cycle values are never used.
+    // Issue #6: !bias_pend so a second BIAS write can't be captured over the first.
+    logic cap_en;
+    assign cap_en = !act && !wbs_ack_o && !mem_pend && !bias_pend && !rd_pend;
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             act <= 1'b0; adr_par <= 1'b0; dat_par <= 1'b0;
             adr_q <= '0; dat_q <= '0; we_q <= 1'b0; sel_q <= '0;
         end else begin
-            if (wbs_stb_i && wbs_cyc_i && !act && !wbs_ack_o && !mem_pend && !bias_pend && !rd_pend) begin
-                // Issue #6: !bias_pend added so that we bloc capture of a second BIAS write
-                act <= 1'b1;
+            if (cap_en) begin
+                act <= wbs_stb_i && wbs_cyc_i;
                 adr_q <= wbs_adr_i; dat_q <= wbs_dat_i; we_q <= wbs_we_i; sel_q <= wbs_sel_i;
                 adr_par <= ^{wbs_adr_i[10:2], wbs_we_i};   // checked when the request runs
                 dat_par <= ^wbs_dat_i;

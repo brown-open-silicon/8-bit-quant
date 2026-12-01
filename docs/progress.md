@@ -90,6 +90,12 @@ extracted RC, so repairing to the 1.5 ns limit left most nets over it. Capping w
 max_ss in r18c; r19 gives each array row its own triple-voted reset synchronizer. Reg-to-reg hold is clean
 (+0.22 ns); the remaining hold failures are on input ports, as below.
 
+**w6** (r19 in the wrapper): route DRC 0, antenna 0, LVS 0, KLayout DRC 0, hold +0.22 ns, but setup −0.99 ns
+at the ss corners (81 paths, all Wishbone input pins → request-capture flops). The request (pins → `npu_sel`
+decode → stb/cyc) was the load enable of ~70 capture flops, and the block's hold fix put ~15 delay cells
+(~1.3 ns each at ss) on that chain. r20 loads the capture flops every idle cycle from internal state only;
+the request sets just `act`. Same Wishbone timing; regression passes.
+
 r16 was the previous candidate. Its hold failures (worst −0.20 ns at max_tt) are on input ports, from the
 source-latency pessimism at the macro boundary; the wrapper-level STA is the hold sign-off. r15c's 2400 µm die
 was dropped because the wrapper could not route around it (GRT-0116 congestion in w3/w3b, even with the SRAM moved).
