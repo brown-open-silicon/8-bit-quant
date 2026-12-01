@@ -52,6 +52,8 @@ async def reset(dut):
     await RisingEdge(dut.clk)
     await FallingEdge(dut.clk)
     dut.rst_n.value = 1
+    for _ in range(2):   # array rows release 2 cycles after rst_n
+        await FallingEdge(dut.clk)
 
 
 async def load_weights(dut, w_codes):

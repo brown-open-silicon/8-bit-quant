@@ -47,16 +47,27 @@ module array_ternary #(
     logic signed [PSUM_W-1:0] p_v [N+1][N];
     logic [N*N-1:0]           bad;
 
+    // ---- per-row reset release. rst_n reaches every flop in the array; as one net
+    // across the die it became a chain of ~36 buffers once long wires were capped, and
+    // missed recovery at max_ss (r18c, -0.32 ns). Each row gets its own triple-voted
+    // synchronizer (tmr_reg.sv), so a row's reset net stays local and one flipped flop
+    // can't reset a row. Asserts with rst_n, releases 2 cycles after it.
+    logic [N-1:0] rst_row_n;
+
     genvar k, n;
     generate
+        for (k = 0; k < N; k++) begin : g_rst
+            rst_sync_tmr u_rs (.clk (clk), .arst (~rst_n), .rst_n (rst_row_n[k]));
+        end
+
         // ---- input skew: row k delayed k cycles
         for (k = 0; k < N; k++) begin : g_skew
             if (k == 0) begin : g_nodelay
                 assign a_h[0][0] = a_vec[7:0];
             end else begin : g_delay
                 logic signed [7:0] sr [k];
-                always_ff @(posedge clk or negedge rst_n) begin
-                    if (!rst_n) for (int i = 0; i < k; i++) sr[i] <= '0;
+                always_ff @(posedge clk or negedge rst_row_n[k]) begin
+                    if (!rst_row_n[k]) for (int i = 0; i < k; i++) sr[i] <= '0;
                     else begin
                         sr[0] <= a_vec[8*k +: 8];
                         for (int i = 1; i < k; i++) sr[i] <= sr[i-1];
@@ -74,7 +85,7 @@ module array_ternary #(
             for (n = 0; n < N; n++) begin : g_col
                 pe_ws_ternary #(.PSUM_W(PSUM_W)) pe (
                     .clk     (clk),
-                    .rst_n   (rst_n),
+                    .rst_n   (rst_row_n[k]),
                     .w_load  (w_load && (w_row == k)),
                     .w_in    (w_data[2*n +: 2]),
                     .a_in    (a_h[k][n]),
