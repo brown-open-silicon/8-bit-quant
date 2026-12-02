@@ -106,3 +106,24 @@ module keep_reg #(
         else        q <= d;
     end
 endmodule
+
+// One reset domain: a triple-voted registered copy of rst_n, plus an alive flag on the
+// copy's own net. Synchronous reset puts rst_n on every flop's data path; one net to
+// ~17k flops across the die was the worst setup path in r23 (+0.14 ns at max_ss, ~24 ns
+// of buffers). A registered copy per block gives the block's net a whole cycle of its
+// own. The block enters and leaves reset 1 cycle after rst_n. A glitch on this copy's
+// tree resets the block but not wb_npu's armed bit, so alive (set by arm, cleared by
+// this copy) goes into STATUS.armed (docs/radiation.md, *Reset-tree transients*).
+module rst_domain (
+    input  logic clk,
+    input  logic rst_n,
+    input  logic arm,
+    output logic rst_q_n,
+    output logic alive
+);
+    tmr_reg #(.W(1)) u_r (.clk, .rst_n, .we (1'b1), .d (1'b1), .q (rst_q_n), .err ());
+    always_ff @(posedge clk) begin
+        if (!rst_q_n) alive <= 1'b0;
+        else if (arm) alive <= 1'b1;
+    end
+endmodule

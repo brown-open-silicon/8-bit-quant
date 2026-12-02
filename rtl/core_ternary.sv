@@ -67,12 +67,24 @@ module core_ternary #(
     output logic                  tag_err,    // pulse: TMR repaired a flipped row tag
     output logic                  acc_perr,   // pulse: accumulator word failed parity
     output logic                  arr_perr,   // pulse: array checksum mismatch (abft_check)
-    input  logic                  arm,        // set the array's per-row alive flops
-    output logic                  rows_alive  // no array row was reset since arm
+    input  logic                  arm,        // set every reset domain's alive flop
+    output logic                  rows_alive  // no array row or core block was reset since arm
 );
     logic                  arr_valid;
     logic [PSUM_W*N-1:0]   arr_c;
     logic                  arr_aperr, abft_perr;
+
+    // ---- reset domains (tmr_reg.sv, rst_domain): tag line, accumulator, checksum and
+    // postproc each get a registered copy of rst_n and an alive flag. The array's rows
+    // already have theirs.
+    logic rst_tag_n, rst_acc_n, rst_abft_n, rst_pp_n;
+    logic [3:0] blk_alive;
+    logic arr_alive;
+    rst_domain u_rd_tag  (.clk, .rst_n, .arm, .rst_q_n (rst_tag_n),  .alive (blk_alive[0]));
+    rst_domain u_rd_acc  (.clk, .rst_n, .arm, .rst_q_n (rst_acc_n),  .alive (blk_alive[1]));
+    rst_domain u_rd_abft (.clk, .rst_n, .arm, .rst_q_n (rst_abft_n), .alive (blk_alive[2]));
+    rst_domain u_rd_pp   (.clk, .rst_n, .arm, .rst_q_n (rst_pp_n),   .alive (blk_alive[3]));
+    assign rows_alive = arr_alive & (&blk_alive);
 
     array_ternary #(.N(N), .PSUM_W(PSUM_W)) u_array (
         .clk, .rst_n,
@@ -83,7 +95,7 @@ module core_ternary #(
         .err_clear,
         .err,
         .a_perr (arr_aperr),
-        .arm, .rows_alive
+        .arm, .rows_alive (arr_alive)
     );
 
     // tag delay line: {valid, first, addr} travels with the data.
@@ -97,7 +109,7 @@ module core_ternary #(
     generate
         for (t = 0; t < LAT; t++) begin : g_tag
             tmr_reg #(.W(TW)) u_tag (
-                .clk, .rst_n, .we (1'b1),
+                .clk, .rst_n (rst_tag_n), .we (1'b1),
                 .d   (t == 0 ? {in_valid, in_first, in_addr} : tag_q[t == 0 ? 0 : t - 1]),
                 .q   (tag_q[t]),
                 .err (tag_e[t])
@@ -114,7 +126,7 @@ module core_ternary #(
     assign busy = |inflight | acc_busy | pp_busy;
 
     accum_buf #(.N(N), .IN_W(PSUM_W), .ACC_W(ACC_W), .DEPTH(DEPTH)) u_acc (
-        .clk, .rst_n,
+        .clk, .rst_n (rst_acc_n),
         // valid comes from the TMR'd tag line, not the array's own (unprotected)
         // valid shift register: same timing, and a flip there caused silent errors
         // in the fault campaign. The array's out_valid is unused and synthesizes away.
@@ -132,7 +144,7 @@ module core_ternary #(
 
     // checksum on the array: sum of the outputs vs. inputs times weight row sums
     abft_check #(.N(N), .PSUM_W(PSUM_W), .ACC_W(ACC_W)) u_abft (
-        .clk, .rst_n,
+        .clk, .rst_n (rst_abft_n),
         .w_load, .w_row, .w_data,
         .in_valid, .a_vec,
         .chk_valid (acc_xv),          // compared on the accumulator's input register,
@@ -143,7 +155,7 @@ module core_ternary #(
     assign arr_perr = abft_perr | arr_aperr;   // checksum or activation parity
 
     postproc #(.N(N), .ACC_W(ACC_W), .B_W(B_W)) u_pp (
-        .clk, .rst_n,
+        .clk, .rst_n (rst_pp_n),
         .m (pp_m), .sh (pp_sh), .relu (pp_relu), .bias_vec (pp_bias),
         .m_b (pp_m_b), .sh_b (pp_sh_b), .relu_b (pp_relu_b),
         .in_valid (rd_valid), .in_vec (rd_vec),

@@ -6,8 +6,11 @@ with synchronous reset it only matters if the glitch overlaps a rising clock edg
 Each trial runs MNIST layer 2 (as test_fault) and pulls one reset net low for
 FI_SET_NS (default 1 ns) at a random time:
 
-  rst_n                       wb_npu's voted reset (everything but the array rows)
+  rst_n                       wb_npu's voted reset (bus logic, flags, armed)
   u_core.u_array.rst_row_n    one array row's reset copy
+  dom                         one reset domain's copy (rst_domain in tmr_reg.sv): WMEM
+                              parity, data registers, results, tag line, accumulator,
+                              checksum or postproc (skipped on RTL without domains)
 
 Firmware arms STATUS.armed (CTRL[2]) before the layer; a reset clears it, so a run
 that ends with armed=0 counts as flagged. On RTL without the bit (it never reads
@@ -63,22 +66,29 @@ async def reset_glitch(dut):
     assert clean == want and not flagged, "clean run must be exact and unflagged"
 
     rows = dut.u_core.u_array.rst_row_n
+    doms = {}
+    for name, parent in (("wp", dut), ("dat", dut), ("res", dut), ("tag", dut.u_core),
+                         ("acc", dut.u_core), ("abft", dut.u_core), ("pp", dut.u_core)):
+        try:
+            doms[name] = getattr(parent, f"rst_{name}_n")
+        except AttributeError:
+            pass
+    sites = ["rst_n", "row"] + (["dom"] if doms else [])
     buckets = {k: 0 for k in ("masked", "detected", "corrected", "SDC", "desync", "timeout", "hang")}
     by_site, log = {}, []
     for i in range(trials):
-        site = rng.choice(["rst_n", "row"])
+        site = rng.choice(sites)
         row = rng.randrange(N)
+        dom = rng.choice(sorted(doms)) if doms else None
+        net = dut.rst_n if site == "rst_n" else rows if site == "row" else doms[dom]
         # skip the reset at the start of run_layer2: strike somewhere in the computation
         when = rng.randrange(5 * PERIOD * 1000, int(t_run - PERIOD) * 1000)   # ps
 
         async def strike():
             await Timer(when, unit="ps")
-            if site == "rst_n":
-                dut.rst_n.value = Force(0)
-            else:
-                rows.value = Force(((1 << N) - 1) & ~(1 << row))
+            net.value = Force(((1 << N) - 1) & ~(1 << row) if site == "row" else 0)
             await Timer(round(width * 1000), unit="ps")
-            (dut.rst_n if site == "rst_n" else rows).value = Release()
+            net.value = Release()
         cocotb.start_soon(strike())
         try:
             got, flagged = await with_timeout(run_layer2(dut, d, n_img), 20 * t_run, "ns")
@@ -92,8 +102,9 @@ async def reset_glitch(dut):
         except Exception:
             b = "hang"
         buckets[b] += 1
-        by_site.setdefault(site, {k: 0 for k in buckets})[b] += 1
-        log.append({"site": site, "row": row, "t_ns": when / 1000,
+        key = f"dom:{dom}" if site == "dom" else site
+        by_site.setdefault(key, {k: 0 for k in buckets})[b] += 1
+        log.append({"site": key, "row": row, "t_ns": when / 1000,
                     "phase": (when % (PERIOD * 1000)) / 1000, "result": b})
 
     OUT.parent.mkdir(exist_ok=True)
@@ -103,5 +114,5 @@ async def reset_glitch(dut):
     for k, v in buckets.items():
         dut._log.info(f"  {k:9s} {v:5d}  ({100 * v / trials:5.1f}%)")
     for s, r in sorted(by_site.items()):
-        dut._log.info(f"  {s:6s} " + "  ".join(f"{k}={v}" for k, v in r.items() if v))
+        dut._log.info(f"  {s:8s} " + "  ".join(f"{k}={v}" for k, v in r.items() if v))
     assert buckets["hang"] == 0, "a reset glitch hung the bus"

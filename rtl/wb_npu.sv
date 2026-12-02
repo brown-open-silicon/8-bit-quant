@@ -14,7 +14,8 @@
 //                            [11] array checksum or A_VEC parity mismatch (re-run the layer)
 //                            [12] postproc copies disagree, or a Q/WIDE word failed parity when read
 //                                 (issue READ for that row again)
-//                            [13] armed: set by CTRL[2], cleared by any reset. Read 0 after a layer
+//                            [13] armed: set by CTRL[2], cleared by any reset (rst_n or any one
+//                                 reset domain: array rows, core blocks, register banks). Read 0 after a layer
 //                                 means the NPU was reset mid-run (a reset-tree glitch): redo it
 //   0x008  CTRL      W       [0] clear err/ovf (a BIAS parity error stays until BIAS is rewritten)
 //                            [1] clear ERRCNT  [2] set STATUS.armed
@@ -93,6 +94,17 @@ module wb_npu #(
     logic clk, rst_n;
     assign clk   = wb_clk_i;
     rst_sync_tmr u_rst (.clk, .arst (wb_rst_i), .rst_n);   // tmr_reg.sv
+
+    // ---- reset domains (tmr_reg.sv, rst_domain): the big register banks get a
+    // registered copy of rst_n each, so no reset net spans the whole die (r23's worst
+    // setup paths). Each copy's alive flag goes into STATUS.armed. The bus capture,
+    // handshake, error flags and armed itself stay on rst_n.
+    logic rst_wp_n, rst_dat_n, rst_res_n;
+    logic arm;                            // CTRL[2] write (below)
+    logic [2:0] wb_alive;
+    rst_domain u_rd_wp  (.clk, .rst_n, .arm, .rst_q_n (rst_wp_n),  .alive (wb_alive[0]));  // WMEM parity
+    rst_domain u_rd_dat (.clk, .rst_n, .arm, .rst_q_n (rst_dat_n), .alive (wb_alive[1]));  // W_DATA, A_VEC, BIAS
+    rst_domain u_rd_res (.clk, .rst_n, .arm, .rst_q_n (rst_res_n), .alive (wb_alive[2]));  // results, read pipeline
 
     // ---- bus handshake
     // The request is captured in flops first (cycle 1) and decoded the next cycle (cycle 2), so the big address decode / read mux no big logic between the pins and the first flip flop. ack: cycle 2 (WMEM reads: cycle 3).
@@ -242,7 +254,7 @@ module wb_npu #(
         bpar = {^w[31:24], ^w[23:16], ^w[15:8], ^w[7:0]};
     endfunction
     always_ff @(posedge clk) begin
-        if (!rst_n) begin
+        if (!rst_wp_n) begin
             for (int r = 0; r < 256; r++) wpar[r] <= '0;
             wp_go <= 1'b0; wp_row <= '0; wp_mask <= '0; wp_bits <= '0;
             pexp0 <= '0; pexp1 <= '0;
@@ -320,7 +332,7 @@ module wb_npu #(
         .err (cmd_err));
 
     always_ff @(posedge clk) begin
-        if (!rst_n) begin
+        if (!rst_dat_n) begin
             w_data <= '0; a_vec <= '0; av_par <= '0; bias <= '0; bias_par <= '0;
             bias_en <= '0;
         end else begin
@@ -415,12 +427,14 @@ module wb_npu #(
     // this bit is how firmware finds out (docs/radiation.md, SET).
     // The array rows have their own reset copies, so they keep their own flags
     // (rows_alive); STATUS.armed is the AND.
-    logic armed, arm, rows_alive;
+    logic armed, rows_alive;
     assign arm = wr && widx == 7'h02 && dat_q[2];
     always_ff @(posedge clk) begin
         if (!rst_n)   armed <= 1'b0;
         else if (arm) armed <= 1'b1;
     end
+    logic all_alive;
+    assign all_alive = armed & rows_alive & (&wb_alive);
 
     // ---- the compute core (weight rows come from W_LOAD or from a W_TILE burst)
     logic w_err, err, ovf, pp_valid;
@@ -469,7 +483,7 @@ module wb_npu #(
     // (issue #6, r6: the old "clear on READ write, else load" if/else put the bus
     // address decode in front of the load enable of all 640 result flops.)
     always_ff @(posedge clk) begin
-        if (!rst_n) begin
+        if (!rst_res_n) begin
             q_res <= '0; wide_res <= '0; q_rp <= '0; wide_rp <= '0;
         end else if (pp_valid) begin
             q_res <= q_vec; wide_res <= wide_vec; q_rp <= q_par; wide_rp <= wide_par;
@@ -507,7 +521,7 @@ module wb_npu #(
     // (rd_qchk), checked as the word goes out (cycle 3)
     logic        rd_wp, rd_qp, rd_qchk;
     always_ff @(posedge clk) begin
-        if (!rst_n) begin
+        if (!rst_res_n) begin
             rd_misc <= '0; rd_wide <= '0; rd_bias <= '0; rd_grp <= '0;
             rd_wp <= 1'b0; rd_qp <= 1'b0; rd_qchk <= 1'b0;
         end else if (rd_reg) begin
@@ -518,7 +532,7 @@ module wb_npu #(
             case (widx[4:0])
                 5'h00: rd_misc <= ID;
                 // busy also covers a PUSH accepted this cycle that hasn't entered the pipe yet
-                5'h01: rd_misc <= {18'b0, armed & rows_alive, res_err, arr_err, bus_err, acc_err, tag_err, wmem_err, bias_err, cfg_err, w_err, res_ready, ovf, err, busy | in_valid | loading};
+                5'h01: rd_misc <= {18'b0, all_alive, res_err, arr_err, bus_err, acc_err, tag_err, wmem_err, bias_err, cfg_err, w_err, res_ready, ovf, err, busy | in_valid | loading};
                 5'h03: rd_misc <= w_data;
                 5'h05: rd_misc <= a_vec[31:0];
                 5'h06: rd_misc <= a_vec[63:32];
