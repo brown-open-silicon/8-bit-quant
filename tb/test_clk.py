@@ -22,7 +22,21 @@ from cocotb.clock import Clock
 from cocotb.handle import Force, Release
 from cocotb.triggers import FallingEdge, Timer, with_timeout
 
+import npu_driver
 from npu_driver import NpuTimeout
+
+LAST = {}                                        # the bus access in progress (for desync reports)
+_cycle = npu_driver.Npu._cycle
+
+
+async def _traced_cycle(self, addr, we, data=0):
+    LAST["access"] = (hex(addr), "W" if we else "R")
+    try:
+        return await _cycle(self, addr, we, data)
+    except ValueError:
+        LAST["access"] += (str(self.dut.wbs_dat_o.value),)   # which bits were X
+        raise
+npu_driver.Npu._cycle = _traced_cycle
 from test_fault import VECTORS
 from test_set import run_layer2
 
@@ -53,7 +67,11 @@ async def clock_glitch(dut):
     cycles = int((cocotb.utils.get_sim_time("ns") - t0) / PERIOD)
     assert clean == want and not flagged, "clean run must be exact and unflagged"
 
-    buckets = {k: 0 for k in ("masked", "detected", "corrected", "SDC", "desync", "timeout", "hang")}
+    # wmem_x: STATUS read back X in the WMEM parity flag. The SRAM model sits on the same
+    # forced clock and outputs X after the extra edge; on the chip the SRAM is clocked at
+    # the wrapper and its parity would mostly flag the bad read. Not a bus desync.
+    buckets = {k: 0 for k in ("masked", "detected", "corrected", "SDC", "wmem_x", "desync",
+                              "timeout", "hang")}
     by_site, log, leaked = {}, [], set()
     sites = [s for s in SITES if os.environ.get("FI_SITE", s) == s]     # FI_SITE=array: only that one
     for i in range(trials):
@@ -82,12 +100,17 @@ async def clock_glitch(dut):
         except NpuTimeout:
             b = "timeout"
         except ValueError:
-            b = "desync"
+            acc = LAST.get("access", ())
+            b = "wmem_x" if acc[:2] == ("0x4", "R") and acc[2][-8] == "X" else "desync"
         except Exception:
             b = "hang"
         buckets[b] += 1
         by_site.setdefault(site, {k: 0 for k in buckets})[b] += 1
-        log.append({"site": site, "cycle": when, "result": b})
+        log.append({"site": site, "cycle": when, "result": b,
+                    **({"access": LAST.get("access")} if b in ("desync", "wmem_x") else {})})
+        if b in ("SDC", "desync", "wmem_x"):
+            dut._log.info(f"trial {i}: {b} (glitch at cycle {when}"
+                          + (f", read {LAST.get('access')})" if b != "SDC" else ")"))
 
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps({"trials": trials, "width_ps": width, "buckets": buckets,

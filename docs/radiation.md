@@ -32,7 +32,7 @@ which is how long a flip can do damage.
 | Postproc pipeline, results (`q_res`, `wide_res`) | about 1,300 | a few cycles until the CPU reads | one output wrong once | low (all 3 of the last silent errors) | lane stages 0–2 in two copies (`pp_lane`, kept apart in synthesis), `y2` compared; parity per lane on the captured row `acc_q`; a parity bit per result word carried to the bus and checked as the CPU reads it. Sticky `STATUS[12]`. Firmware issues READ for the row again | **done** | postproc 0.078 → 0.114 mm^2 (+0.036, mostly the second multiplier) |
 | Bus capture regs (`adr_q`, `dat_q`), `A_VEC` | about 200 | one access | one access goes to the wrong place or carries a wrong value | medium | parity of {address, we} and of the write data taken at the pins, checked at execute, `STATUS[10]`. `A_VEC` words keep the pin parity, checked on PUSH, `STATUS[11]` | **done** | 6 FFs + XOR trees |
 | Reset tree (voted `rst_n`, per-row copies, ~1,860 buffers) | — | always live | a glitch clears every flop downstream: one row, or the whole NPU | **high** (was 17% silent per glitch) | synchronous reset everywhere except the synchronizer itself, so a glitch only matters over a clock edge; `STATUS[13]` armed bit (CTRL[2] sets it, any reset clears it), firmware re-sends and re-runs when it reads 0 | **done** | about 0 (see below) |
-| Clock tree (3,102 buffers, 2,751 leaves of ~10 flops) | — | always live | an extra edge on part or all of the NPU | **high** for the trunk (6.5% bad outcomes per glitch, 5% bus desync) | none yet: see *Clock-tree transients* | **open** | — |
+| Clock tree (3,102 buffers, 2,751 leaves of ~10 flops) | — | always live | an extra edge on part or all of the NPU | **high** for the trunk (1.5% silent per glitch) | none yet: see *Clock-tree transients* | **open** | — |
 
 What we already have:
 - **Weight code `11` = error.** The chip treats it as 0 and sets `STATUS[4]`.
@@ -206,12 +206,15 @@ cells** (2,845 `clkbuf_8`, 257 `clkbuf_16`), 45,587 um^2, **7.1% of the flop are
 RTL can only model the trunk: Icarus collapses a block's `clk` port into the same net, so the "branch" trials
 also moved every flop (the test checks for that), and they count as trunk hits here.
 
-| Design | Trials | masked | detected | **silent (SDC)** | **desync** | timeout |
-|---|---|---|---|---|---|---|
-| r22 RTL (sync reset, `armed`) | 400 | 92.3% | 1.3% | **1.5%** (6) | **5.0%** (20) | 0 |
+| Design | Trials | masked | detected | **silent (SDC)** | WMEM flag X | desync | timeout |
+|---|---|---|---|---|---|---|---|
+| r22 RTL (sync reset, `armed`) | 400 | 92.3% | 1.3% | **1.5%** (6) | 5.0% (20) | 0 | 0 |
 
-- **Desync** means the CPU got an ack with data that wasn't for it: the bus is one access out of step. Every later
-  read is wrong until the CPU notices. That is worse than SDC for one layer.
+- **WMEM flag X:** the final STATUS read came back with `STATUS[7]` (WMEM parity) and `STATUS[1]` unknown. The
+  SRAM model shares the forced clock in this testbench and outputs X after the extra edge, and the parity check
+  passes the X on. On the chip the SRAM is clocked at the wrapper, so an NPU trunk hit doesn't clock it; a
+  wrapper-level hit gives a random word that byte parity mostly flags. Most of these are probably *detected*.
+  None was a bus desync (the first version of the test counted them as one).
 - In silicon a mid-cycle edge is worse than in zero-delay RTL: the capturing flops see half-settled data, so
   these numbers are a lower bound.
 - **Not measured:** a leaf hit (about 10 neighbouring flops capture early). It needs the gate-level netlist. It
@@ -219,8 +222,8 @@ also moved every flop (the test checks for that), and they count as trunk hits h
   TMR register share a leaf. Placement doesn't keep them apart today.
 
 Options, roughly by cost:
-1. **Bus sequence check:** a few bits in STATUS that count completed accesses, or a firmware read-back of a
-   known register after each layer. Catches a desync where now nothing does.
+1. **Find the 6 silent cases** (seeds 1–2 reproduce them): which registers took the extra edge without a check
+   seeing it. Same method as the upset campaign: each fix is a parity bit or a TMR copy.
 2. **Larger trunk buffers** (CTS root/branch cells `clkbuf_16`): more charge needed to upset them. Cheap in a
    config, but no Sky130 heavy-ion data to say how much it helps.
 3. **Keep TMR copies on different clock leaves** (placement regions or `keep` groups), so one leaf hit can't
