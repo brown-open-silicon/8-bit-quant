@@ -51,9 +51,11 @@ for each group of 16 outputs:
 | [4] W_ERR, [6] BIAS_ERR, [9] ACC_ERR, [11] ARR_ERR | this layer's results are suspect | re-run the layer |
 | [7] WMEM_ERR, [10] BUS_ERR | a stored weight flipped / a write went wrong (maybe into WMEM) | re-send tiles + re-run |
 | NPU_FW_TIMEOUT | NPU stopped answering a poll | give up, caller resets the NPU |
+| NPU_FW_LOST ([13] ARMED read 0) | the NPU was reset mid-run (a glitch on its reset tree): registers and WMEM parity bits are gone | re-send tiles + re-run |
 | [2] OVF | accumulator saturated: the data, not an upset | none (a re-run gives the same answer); reported |
 
 - npu_layer_run_safe() / npu_dense_safe(): run, check, clear, re-send / re-run, at most max_tries runs
+  - writes CTRL[2] (arm) before every run; any reset clears STATUS[13], so 0 after the run = NPU_FW_LOST
   - returns 0 = good, NPU_OVF = good but saturated, anything else = gave up
   - npu_log_t (optional) counts runs and re-reads and ORs every STATUS seen (telemetry)
 - npu_mlp_classify(): every layer of an MLP, 16 pixels per batch, each layer through npu_layer_run_safe; argmax -> class
