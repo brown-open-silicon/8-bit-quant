@@ -99,7 +99,11 @@ the request sets just `act`. Same Wishbone timing; regression passes.
 
 **w7** (r20 in the wrapper) is clean: setup +1.27 ns and hold +0.26 ns at every corner, route DRC 0,
 antenna 0, LVS 0, KLayout DRC 0. The block's input-port hold failures are gone at the wrapper level, as
-expected. cf-precheck is rerunning on it.
+expected. cf-precheck 1.3.7 on w7: 11/13 pass (top cell, GPIO defines, XOR, offgrid, metal density,
+pin labels, zero-area, spike, cell names, LVS, OEB). KLayout FEOL/BEOL fail only inside the OpenRAM SRAM
+(3 `MR_licon.SP.6`, 264 `MR_mcon.CON.10`), the same hits as w5: a waiver question for ChipFoundry. The
+64 max-cap violations in w7's STA are the SRAM's `dout0/dout1` pins (its liberty allows 0.028 pF); timing
+uses the real load and passes.
 
 r16 was the previous candidate. Its hold failures (worst −0.20 ns at max_tt) are on input ports, from the
 source-latency pessimism at the macro boundary; the wrapper-level STA is the hold sign-off. r15c's 2400 µm die
