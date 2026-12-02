@@ -29,6 +29,9 @@
 //                            [7:0] weight 11  [15:8] PP_CFG TMR  [23:16] BIAS/WMEM/accumulator/result parity, array/postproc checks
 //                            [31:24] row-tag TMR
 //                            into the array, 1 row/cycle (16 cycles)
+//   0x038  WRCNT     R       executed writes, mod 2^16. Firmware counts the writes it issues: a
+//                            mismatch means a write ran twice (a clock glitch can shorten an ack
+//                            the CPU then misses, and it re-captures the same request) or a reset
 //   0x040  Q0-3      R       16 int8 results, 4 per word (0x040..0x04C)
 //   0x080  WIDE0-15  R       16 int32 results (0x080..0x0BC)
 //   0x100  BIAS      RW      lane n: 0x100+8n = bits [31:0], 0x104+8n = bits [47:32]
@@ -399,6 +402,14 @@ module wb_npu #(
         end
     end
 
+    // ---- WRCNT: every executed write, so firmware can see one that ran twice
+    // (docs/radiation.md, *Clock-tree transients*: a duplicated PUSH is silent otherwise)
+    logic [15:0] wrcnt;
+    always_ff @(posedge clk) begin
+        if (!rst_n)            wrcnt <= '0;
+        else if (req && we_q)  wrcnt <= wrcnt + 16'd1;
+    end
+
     // ---- armed: firmware sets it before a layer, any reset clears it. A glitch on the
     // reset tree that lands on a clock edge clears the whole NPU, error flags included;
     // this bit is how firmware finds out (docs/radiation.md, SET).
@@ -515,6 +526,7 @@ module wb_npu #(
                 5'h08: rd_misc <= a_vec[127:96];
                 5'h0A: rd_misc <= pp_cfg;
                 5'h0D: rd_misc <= errcnt;
+                5'h0E: rd_misc <= {16'b0, wrcnt};
                 5'h10: rd_misc <= q_res[31:0];
                 5'h11: rd_misc <= q_res[63:32];
                 5'h12: rd_misc <= q_res[95:64];

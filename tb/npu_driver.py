@@ -8,6 +8,7 @@ N = 16
 ID, STATUS, CTRL, W_DATA, W_LOAD = 0x000, 0x004, 0x008, 0x00C, 0x010
 A_VEC, PUSH, PP_CFG, READ, W_TILE = 0x014, 0x024, 0x028, 0x02C, 0x030
 ERRCNT = 0x034
+WRCNT = 0x038   # executed writes mod 2^16
 Q, WIDE, BIAS, WMEM = 0x040, 0x080, 0x100, 0x400
 WMEM_TILES = 16                       # 1 KB SRAM = 256 rows = 16 tiles
 BUSY, ERR, OVF, READY = 1, 2, 4, 8
@@ -32,6 +33,7 @@ class Npu:
         self.dut = dut
         self.base = base                  # 0x3000_0000 when driven through user_project_wrapper
         self.n_access = 0
+        self.n_writes = 0                 # compared with WRCNT (firmware does the same)
         self.poll_max = POLL_MAX
 
     # ---------------------------------------------------------- bus primitives
@@ -41,6 +43,7 @@ class Npu:
         d.wbs_we_i.value = int(we)
         d.wbs_dat_i.value = data & 0xFFFFFFFF
         d.wbs_sel_i.value = 0xF
+        self.n_writes += bool(we)
         d.wbs_stb_i.value = 1
         d.wbs_cyc_i.value = 1
         while True:
@@ -60,6 +63,7 @@ class Npu:
         d = self.dut
         d.wbs_adr_i.value, d.wbs_we_i.value, d.wbs_dat_i.value = self.base + addr, 1, data
         d.wbs_sel_i.value, d.wbs_stb_i.value, d.wbs_cyc_i.value = sel, 1, 1
+        self.n_writes += 1
         while True:
             await FallingEdge(d.wb_clk_i)
             if d.wbs_ack_o.value == 1:

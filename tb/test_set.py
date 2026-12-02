@@ -25,7 +25,7 @@ from cocotb.clock import Clock
 from cocotb.handle import Force, Release
 from cocotb.triggers import Timer, with_timeout
 
-from npu_driver import ARMED, CTRL, ERR, STATUS, NpuTimeout
+from npu_driver import ARMED, CTRL, ERR, STATUS, WRCNT, NpuTimeout
 from test_fault import VECTORS, reset
 
 OUT = Path(__file__).parent.parent / "build" / "set_results.json"
@@ -36,12 +36,15 @@ PERIOD = 10
 async def run_layer2(dut, d, n_img):
     npu = await reset(dut)
     npu.poll_max = 2000
+    cnt0, w0 = await npu.read(WRCNT), npu.n_writes
     await npu.write(CTRL, 4)                     # arm
     has_armed = bool(await npu.read(STATUS) & ARMED)
+    has_wrcnt = await npu.read(WRCNT) != cnt0    # RTL without WRCNT reads a constant
     out = await npu.dense(d["hq"][:n_img], d["w2"], d["m2"], d["sh2"], d["b2"],
                           relu=False, wide=True, wmem=True)
     st = await npu.read(STATUS)
-    return out, bool(st & ERR) or (has_armed and not st & ARMED)
+    dup = has_wrcnt and (await npu.read(WRCNT) - cnt0 - (npu.n_writes - w0)) & 0xFFFF
+    return out, bool(st & ERR) or (has_armed and not st & ARMED) or bool(dup)
 
 
 @cocotb.test()

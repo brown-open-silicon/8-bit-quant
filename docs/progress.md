@@ -110,6 +110,9 @@ flop area) on the asynchronous clear of 17,004 flops, and a 1 ns glitch on it ga
 time (`tb/test_set.py`, 420 trials). r22 makes every reset synchronous except the synchronizer, adds `STATUS[13]`
 armed (CTRL[2] sets it, any reset clears it, ANDed with one flag per array row) and has `npu_layer_run_safe`
 re-send and re-run when it reads 0: 0 silent in 900 glitches (`docs/radiation.md`, *Reset-tree transients*).
+The clock tree (3,102 cells, 7.1% of flop area) was the next hole: an extra edge on the trunk duplicated a PUSH
+1.5% of the time, silently. `WRCNT` (0x038) counts executed writes and firmware compares: 0 silent in 400
+(*Clock-tree transients*). Upset campaign on the r22 RTL: 0 silent in 30,000.
 
 r16 was the previous candidate. Its hold failures (worst −0.20 ns at max_tt) are on input ports, from the
 source-latency pessimism at the macro boundary; the wrapper-level STA is the hold sign-off. r15c's 2400 µm die

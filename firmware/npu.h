@@ -17,7 +17,7 @@
 enum {
     NPU_ID = 0x000, NPU_STATUS = 0x004, NPU_CTRL = 0x008, NPU_W_DATA = 0x00C,
     NPU_W_LOAD = 0x010, NPU_A_VEC = 0x014, NPU_PUSH = 0x024, NPU_PP_CFG = 0x028,
-    NPU_READ = 0x02C, NPU_W_TILE = 0x030, NPU_ERRCNT = 0x034, NPU_Q = 0x040, NPU_WIDE = 0x080,
+    NPU_READ = 0x02C, NPU_W_TILE = 0x030, NPU_ERRCNT = 0x034, NPU_WRCNT = 0x038, NPU_Q = 0x040, NPU_WIDE = 0x080,
     NPU_BIAS = 0x100, NPU_WMEM = 0x400,
 };
 enum { NPU_BUSY = 1, NPU_ERR = 2, NPU_OVF = 4, NPU_READY = 8,
@@ -35,6 +35,7 @@ enum { NPU_BUSY = 1, NPU_ERR = 2, NPU_OVF = 4, NPU_READY = 8,
 // (busy or not-ready for NPU_POLL_MAX polls). Reset the NPU and retry.
 #define NPU_FW_TIMEOUT 0x80000000u
 #define NPU_FW_LOST    0x40000000u          // firmware flag: ARMED was 0 after a run (NPU reset mid-run)
+#define NPU_FW_DUP     0x20000000u          // firmware flag: WRCNT moved by a different count than we wrote
 #define NPU_POLL_MAX   100000
 enum { NPU_N = 16, NPU_WMEM_TILES = 16, NPU_ID_VALUE = 0x4E505531 };
 
@@ -109,6 +110,8 @@ uint32_t npu_layer_run(const npu_layer_t *L, const int8_t *x, int n_vec,
 //   NPU_FW_TIMEOUT                NPU stopped answering           -> RESET (caller's job)
 //   NPU_FW_LOST                   NPU was reset mid-run (glitch on its reset tree): every
 //                                 register and the SRAM parity bits are gone -> RESEND + RERUN
+//   NPU_FW_DUP                    WRCNT disagrees with the writes firmware issued: one ran twice
+//                                 (a clock glitch: a PUSH added twice is otherwise silent) -> RERUN
 //   OVF [2]                       accumulator saturated: data, not an upset. No action;
 //                                 a re-run gives the same answer. Reported to the caller.
 // Every action except NONE means "write CTRL[0] first".

@@ -2,14 +2,17 @@
 // See npu.h for the API and how it is tested.
 #include "npu.h"
 
+static uint32_t fw_writes;                  // writes issued, compared with WRCNT (npu_layer_run_safe)
+
 #ifdef NPU_HOST
 static npu_wr_fn host_wr;
 static npu_rd_fn host_rd;
 void npu_host_bind(npu_wr_fn wr, npu_rd_fn rd) { host_wr = wr; host_rd = rd; }
-static inline void     wr(uint32_t off, uint32_t v) { host_wr(off, v); }
+static inline void     wr(uint32_t off, uint32_t v) { fw_writes++; host_wr(off, v); }
 static inline uint32_t rd(uint32_t off)             { return host_rd(off); }
 #else
 static inline void wr(uint32_t off, uint32_t v) {
+    fw_writes++;
     *(volatile uint32_t *)(NPU_BASE + off) = v;
 }
 static inline uint32_t rd(uint32_t off) {
@@ -150,6 +153,7 @@ uint32_t npu_error_action(uint32_t st) {
                                                   a |= NPU_ACT_CLEAR | NPU_ACT_RERUN;
     if (st & (NPU_WMEM_ERR | NPU_BUS_ERR))        a |= NPU_ACT_CLEAR | NPU_ACT_RESEND | NPU_ACT_RERUN;
     if (st & NPU_FW_LOST)                         a |= NPU_ACT_CLEAR | NPU_ACT_RESEND | NPU_ACT_RERUN;
+    if (st & NPU_FW_DUP)                          a |= NPU_ACT_CLEAR | NPU_ACT_RERUN;
     // ERR with no source bit (should not happen): treat as suspect results
     if ((st & NPU_ERR) && !(st & 0x1FF0u))        a |= NPU_ACT_CLEAR | NPU_ACT_RERUN;
     return a;
@@ -161,10 +165,13 @@ uint32_t npu_layer_run_safe(npu_layer_t *L, const int8_t *x, int n_vec,
     npu_clear_errors();                    // start clean: bits from earlier work are not ours
     for (int run = 0; run < max_tries; run++) {
         fw_rereads = 0;
+        uint32_t cnt0 = rd(NPU_WRCNT), w0 = fw_writes;
         wr(NPU_CTRL, 4);                   // arm: any reset during the run clears STATUS.armed
         st = npu_layer_run(L, x, n_vec, q_out, wide_out);
         if (!(st & NPU_FW_TIMEOUT) && !(st & NPU_ARMED))
             st |= NPU_FW_LOST;             // the NPU was reset under us
+        if (!(st & NPU_FW_TIMEOUT) && ((rd(NPU_WRCNT) - cnt0 - (fw_writes - w0)) & 0xFFFFu))
+            st |= NPU_FW_DUP;              // a write ran twice (or the count was reset)
         st &= ~(uint32_t)NPU_ARMED;
         uint32_t a = npu_error_action(st);
         if (log) { log->seen |= st; log->runs++; log->rereads += fw_rereads; }

@@ -51,6 +51,7 @@ for each group of 16 outputs:
 | [4] W_ERR, [6] BIAS_ERR, [9] ACC_ERR, [11] ARR_ERR | this layer's results are suspect | re-run the layer |
 | [7] WMEM_ERR, [10] BUS_ERR | a stored weight flipped / a write went wrong (maybe into WMEM) | re-send tiles + re-run |
 | NPU_FW_TIMEOUT | NPU stopped answering a poll | give up, caller resets the NPU |
+| NPU_FW_DUP (WRCNT, 0x038) | the NPU executed a different number of writes than firmware issued: one ran twice (clock glitch) | re-run |
 | NPU_FW_LOST ([13] ARMED read 0) | the NPU was reset mid-run (a glitch on its reset tree): registers and WMEM parity bits are gone | re-send tiles + re-run |
 | [2] OVF | accumulator saturated: the data, not an upset | none (a re-run gives the same answer); reported |
 

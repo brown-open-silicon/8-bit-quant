@@ -108,6 +108,10 @@ async def clock_glitch(dut):
         by_site.setdefault(site, {k: 0 for k in buckets})[b] += 1
         log.append({"site": site, "cycle": when, "result": b,
                     **({"access": LAST.get("access")} if b in ("desync", "wmem_x") else {})})
+        if b == "SDC":
+            diff = [(im, j, got[im][j], want[im][j]) for im in range(n_img)
+                    for j in range(len(want[im])) if got[im][j] != want[im][j]]
+            dut._log.info(f"trial {i}: SDC phase {off} ps, {len(diff)} wrong (image, out, got, want): {diff[:8]}")
         if b in ("SDC", "desync", "wmem_x"):
             dut._log.info(f"trial {i}: {b} (glitch at cycle {when}"
                           + (f", read {LAST.get('access')})" if b != "SDC" else ")"))

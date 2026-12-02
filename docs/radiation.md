@@ -32,7 +32,7 @@ which is how long a flip can do damage.
 | Postproc pipeline, results (`q_res`, `wide_res`) | about 1,300 | a few cycles until the CPU reads | one output wrong once | low (all 3 of the last silent errors) | lane stages 0–2 in two copies (`pp_lane`, kept apart in synthesis), `y2` compared; parity per lane on the captured row `acc_q`; a parity bit per result word carried to the bus and checked as the CPU reads it. Sticky `STATUS[12]`. Firmware issues READ for the row again | **done** | postproc 0.078 → 0.114 mm^2 (+0.036, mostly the second multiplier) |
 | Bus capture regs (`adr_q`, `dat_q`), `A_VEC` | about 200 | one access | one access goes to the wrong place or carries a wrong value | medium | parity of {address, we} and of the write data taken at the pins, checked at execute, `STATUS[10]`. `A_VEC` words keep the pin parity, checked on PUSH, `STATUS[11]` | **done** | 6 FFs + XOR trees |
 | Reset tree (voted `rst_n`, per-row copies, ~1,860 buffers) | — | always live | a glitch clears every flop downstream: one row, or the whole NPU | **high** (was 17% silent per glitch) | synchronous reset everywhere except the synchronizer itself, so a glitch only matters over a clock edge; `STATUS[13]` armed bit (CTRL[2] sets it, any reset clears it), firmware re-sends and re-runs when it reads 0 | **done** | about 0 (see below) |
-| Clock tree (3,102 buffers, 2,751 leaves of ~10 flops) | — | always live | an extra edge on part or all of the NPU | **high** for the trunk (1.5% silent per glitch) | none yet: see *Clock-tree transients* | **open** | — |
+| Clock tree (3,102 buffers, 2,751 leaves of ~10 flops) | — | always live | an extra edge on part or all of the NPU | **high** for the trunk (was 1.5% silent per glitch) | `WRCNT` executed-write counter, firmware compares: 0 silent in 400 trunk glitches. Leaf hits not measured | **partly done** | 16 FFs |
 
 What we already have:
 - **Weight code `11` = error.** The chip treats it as 0 and sets `STATUS[4]`.
@@ -209,6 +209,7 @@ also moved every flop (the test checks for that), and they count as trunk hits h
 | Design | Trials | masked | detected | **silent (SDC)** | WMEM flag X | desync | timeout |
 |---|---|---|---|---|---|---|---|
 | r22 RTL (sync reset, `armed`) | 400 | 92.3% | 1.3% | **1.5%** (6) | 5.0% (20) | 0 | 0 |
+| **+ WRCNT** (executed-write counter, firmware compares) | 400 | 76.3% | 3.5% (+15.3% corrected) | **0 of 400** | 5.0% (20) | 0 | 0 |
 
 - **WMEM flag X:** the final STATUS read came back with `STATUS[7]` (WMEM parity) and `STATUS[1]` unknown. The
   SRAM model shares the forced clock in this testbench and outputs X after the extra edge, and the parity check
@@ -221,15 +222,23 @@ also moved every flop (the test checks for that), and they count as trunk hits h
   looks like a local multi-bit upset, which parity / checksum / TMR mostly catch, **unless** the 3 copies of a
   TMR register share a leaf. Placement doesn't keep them apart today.
 
-Options, roughly by cost:
-1. **Find the 6 silent cases** (seeds 1–2 reproduce them): which registers took the extra edge without a check
-   seeing it. Same method as the upset campaign: each fix is a parity bit or a TMR copy.
-2. **Larger trunk buffers** (CTS root/branch cells `clkbuf_16`): more charge needed to upset them. Cheap in a
+- **The 6 silent cases were all one duplicated PUSH:** one image's outputs off by exactly one tile's partial
+  sums. The extra edge lands between the CPU's sampling edge and the next rising edge; the NPU executes the
+  write and raises `ack` early, the real edge drops it before the CPU ever samples it, the CPU keeps `stb`
+  high, and the NPU captures the same request again. Every check sees consistent data.
+- **Fix: `WRCNT`** (0x038) counts executed writes. `npu_layer_run_safe` counts the writes it issues and
+  compares after each run; a difference is `NPU_FW_DUP` and the layer re-runs. Refusing to re-capture until
+  `stb` drops would prevent it outright, but it changes Wishbone behaviour for a master that issues
+  back-to-back transfers, which hasn't been checked against Caravel's. "Corrected" rises to 15% because a
+  harmless duplicate (a weight row written twice) also costs a re-run.
+
+Still open, roughly by cost:
+1. **Larger trunk buffers** (CTS root/branch cells `clkbuf_16`): more charge needed to upset them. Cheap in a
    config, but no Sky130 heavy-ion data to say how much it helps.
-3. **Keep TMR copies on different clock leaves** (placement regions or `keep` groups), so one leaf hit can't
+2. **Keep TMR copies on different clock leaves** (placement regions or `keep` groups), so one leaf hit can't
    corrupt 2 of 3 copies.
-4. **Gate-level clock and reset campaign** on the final netlist (leaf hits, real delays). Slow (830k cells in
-   Icarus), but the only way to measure items 2–3.
+3. **Gate-level clock and reset campaign** on the final netlist (leaf hits, real delays). Slow (830k cells in
+   Icarus), but the only way to measure items 1–2.
 
 ## Build order
 
