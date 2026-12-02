@@ -32,7 +32,7 @@ which is how long a flip can do damage.
 | Postproc pipeline, results (`q_res`, `wide_res`) | about 1,300 | a few cycles until the CPU reads | one output wrong once | low (all 3 of the last silent errors) | lane stages 0–2 in two copies (`pp_lane`, kept apart in synthesis), `y2` compared; parity per lane on the captured row `acc_q`; a parity bit per result word carried to the bus and checked as the CPU reads it. Sticky `STATUS[12]`. Firmware issues READ for the row again | **done** | postproc 0.078 → 0.114 mm^2 (+0.036, mostly the second multiplier) |
 | Bus capture regs (`adr_q`, `dat_q`), `A_VEC` | about 200 | one access | one access goes to the wrong place or carries a wrong value | medium | parity of {address, we} and of the write data taken at the pins, checked at execute, `STATUS[10]`. `A_VEC` words keep the pin parity, checked on PUSH, `STATUS[11]` | **done** | 6 FFs + XOR trees |
 | Reset tree (voted `rst_n`, per-row copies, ~1,860 buffers) | — | always live | a glitch clears every flop downstream: one row, or the whole NPU | **high** (was 17% silent per glitch) | synchronous reset everywhere except the synchronizer itself, so a glitch only matters over a clock edge; `STATUS[13]` armed bit (CTRL[2] sets it, any reset clears it), firmware re-sends and re-runs when it reads 0 | **done** | about 0 (see below) |
-| Clock tree | — | — | a glitch double-clocks part of the NPU | medium | none yet: Caravel drives `wb_clk_i`; our tree is about 400 clock buffers | — | — |
+| Clock tree (3,102 buffers, 2,751 leaves of ~10 flops) | — | always live | an extra edge on part or all of the NPU | **high** for the trunk (6.5% bad outcomes per glitch, 5% bus desync) | none yet: see *Clock-tree transients* | **open** | — |
 
 What we already have:
 - **Weight code `11` = error.** The chip treats it as 0 and sets `STATUS[4]`.
@@ -80,6 +80,7 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
 | + command pulses on TMR (30,000 trials, seeds 100–219) | 34,562 | 86.3% | 8.9% | 4.8% | **0.007%** (2) | 0 |
 | + tile loader on TMR, second `pp_use` for postproc copy b (30,000 trials, seeds 100–219) | 34,613 | 86.2% | 9.1% | 4.8% | **0 of 30,000** | 0 (and 0 desync, 0 timeout) |
 | same design, 100,000 trials (seeds 1000–1399) | 34,613 | 86.2% | 8.9% | 4.8% | **0.001%** (1) | 0 (and 0 desync, 0 timeout) |
+| + synchronous reset, `armed`, per-row `alive` (r22 RTL; 30,000 trials, seeds 100–219) | 34,613 | 86.2% | 9.1% | 4.8% | **0 of 30,000** | 0 (and 0 desync, 0 timeout) |
 
 - **First row:** 23 of the 30 silent errors were accumulator words.
 - **Second row:** accumulator parity turned them into detections (18 detected, 14 corrected, 0 silent).
@@ -193,6 +194,39 @@ the time (47 of 150).
 - **Not covered:** a glitch on a leaf buffer (up to 15 flops) clears a handful of flops without reaching `armed`
   or `alive`: the same as a multi-bit upset in one place, which the parity / checksum / TMR checks above already
   see most of the time. The test forces whole nets, the worst case.
+
+## Clock-tree transients
+
+The same kind of glitch on a clock buffer gives every flop below it an extra rising edge. Making the reset
+synchronous can't help here, and `armed` doesn't see it because nothing resets. In r20 the clock tree is **3,102
+cells** (2,845 `clkbuf_8`, 257 `clkbuf_16`), 45,587 um^2, **7.1% of the flop area**: 2.5 times the reset tree.
+2,751 of them are leaf buffers driving 10 flops (median, max 14); the other 351 are the trunk and branches.
+
+`tb/test_clk.py` adds one 1 ns pulse in the low half of a random cycle on `wb_npu`'s clock (seeds 1–2, 200 each).
+RTL can only model the trunk: Icarus collapses a block's `clk` port into the same net, so the "branch" trials
+also moved every flop (the test checks for that), and they count as trunk hits here.
+
+| Design | Trials | masked | detected | **silent (SDC)** | **desync** | timeout |
+|---|---|---|---|---|---|---|
+| r22 RTL (sync reset, `armed`) | 400 | 92.3% | 1.3% | **1.5%** (6) | **5.0%** (20) | 0 |
+
+- **Desync** means the CPU got an ack with data that wasn't for it: the bus is one access out of step. Every later
+  read is wrong until the CPU notices. That is worse than SDC for one layer.
+- In silicon a mid-cycle edge is worse than in zero-delay RTL: the capturing flops see half-settled data, so
+  these numbers are a lower bound.
+- **Not measured:** a leaf hit (about 10 neighbouring flops capture early). It needs the gate-level netlist. It
+  looks like a local multi-bit upset, which parity / checksum / TMR mostly catch, **unless** the 3 copies of a
+  TMR register share a leaf. Placement doesn't keep them apart today.
+
+Options, roughly by cost:
+1. **Bus sequence check:** a few bits in STATUS that count completed accesses, or a firmware read-back of a
+   known register after each layer. Catches a desync where now nothing does.
+2. **Larger trunk buffers** (CTS root/branch cells `clkbuf_16`): more charge needed to upset them. Cheap in a
+   config, but no Sky130 heavy-ion data to say how much it helps.
+3. **Keep TMR copies on different clock leaves** (placement regions or `keep` groups), so one leaf hit can't
+   corrupt 2 of 3 copies.
+4. **Gate-level clock and reset campaign** on the final netlist (leaf hits, real delays). Slow (830k cells in
+   Icarus), but the only way to measure items 2–3.
 
 ## Build order
 
