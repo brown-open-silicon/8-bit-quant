@@ -37,7 +37,10 @@ module array_ternary #(
     // radiation / bit-flip monitor
     input  logic                       err_clear,
     output logic                       err,       // sticky: some stored weight read as 11
-    output logic                       a_perr     // pulse: an activation changed on its way across
+    output logic                       a_perr,    // pulse: an activation changed on its way across
+    // reset detection: arm sets one flop per row, the row's reset clears it
+    input  logic                       arm,
+    output logic                       rows_alive // every row still armed (no row reset since)
 );
     localparam int LAT = 2 * N - 1;
 
@@ -47,17 +50,28 @@ module array_ternary #(
     logic signed [PSUM_W-1:0] p_v [N+1][N];
     logic [N*N-1:0]           bad;
 
-    // ---- per-row reset release. rst_n reaches every flop in the array; as one net
-    // across the die it became a chain of ~36 buffers once long wires were capped, and
-    // missed recovery at max_ss (r18c, -0.32 ns). Each row gets its own triple-voted
-    // synchronizer (tmr_reg.sv), so a row's reset net stays local and one flipped flop
-    // can't reset a row. Asserts with rst_n, releases 2 cycles after it.
+    // ---- per-row reset copy. rst_n reaches every flop in the array; as one net across
+    // the die it became a chain of ~36 buffers once long wires were capped (r18c). Each
+    // row gets a triple-voted registered copy, so a row's reset net stays local and one
+    // flipped flop can't reset a row. All resets here are synchronous: a glitch on the
+    // reset tree only matters if it overlaps a clock edge (docs/radiation.md, SET).
+    // The array enters and leaves reset 1 cycle after rst_n.
     logic [N-1:0] rst_row_n;
+    logic [N-1:0] alive;
+    assign rows_alive = &alive;
 
     genvar k, n;
     generate
         for (k = 0; k < N; k++) begin : g_rst
-            rst_sync_tmr u_rs (.clk (clk), .arst (~rst_n), .rst_n (rst_row_n[k]));
+            tmr_reg #(.W(1)) u_rs (.clk (clk), .rst_n (rst_n), .we (1'b1), .d (1'b1),
+                                   .q (rst_row_n[k]), .err ());
+            // a glitch on this row's reset alone clears the row's activations and
+            // weights but not wb_npu's armed bit, and the checksum misses it when the
+            // row's weights sum to 0: this flop is on the row's own reset net
+            always_ff @(posedge clk) begin
+                if (!rst_row_n[k]) alive[k] <= 1'b0;
+                else if (arm)      alive[k] <= 1'b1;
+            end
         end
 
         // ---- input skew: row k delayed k cycles
@@ -66,7 +80,7 @@ module array_ternary #(
                 assign a_h[0][0] = a_vec[7:0];
             end else begin : g_delay
                 logic signed [7:0] sr [k];
-                always_ff @(posedge clk or negedge rst_row_n[k]) begin
+                always_ff @(posedge clk) begin
                     if (!rst_row_n[k]) for (int i = 0; i < k; i++) sr[i] <= '0;
                     else begin
                         sr[0] <= a_vec[8*k +: 8];
@@ -104,7 +118,7 @@ module array_ternary #(
             end else begin : g_delay
                 localparam int D = N - 1 - n;
                 logic signed [PSUM_W-1:0] sr [D];
-                always_ff @(posedge clk or negedge rst_n) begin
+                always_ff @(posedge clk) begin
                     if (!rst_n) for (int i = 0; i < D; i++) sr[i] <= '0;
                     else begin
                         sr[0] <= p_v[N][n];
@@ -125,7 +139,7 @@ module array_ternary #(
     // activation while idle reaches no result (it was half the alarms in campaign 3).
     // vsr[i] = in_valid from i+1 cycles ago, so row kp's edge lines up with vsr[L-1].
     logic [LAT-1:0] vsr;
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) vsr <= '0;
         else        vsr <= {vsr[LAT-2:0], in_valid};
     end
@@ -137,20 +151,20 @@ module array_ternary #(
         for (kp = 0; kp < N; kp++) begin : g_apar
             localparam int L = N + kp;            // row kp's skew (kp), then one per PE
             logic [L-1:0] ph;
-            always_ff @(posedge clk or negedge rst_n) begin
+            always_ff @(posedge clk) begin
                 if (!rst_n) ph <= '0;
                 else        ph <= {ph[L-2:0], ^a_vec[8*kp +: 8]};
             end
             assign row_bad[kp] = vsr[L-1] && ((^a_h[kp][N]) != ph[L-1]);
         end
     endgenerate
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) a_perr <= 1'b0;
         else        a_perr <= |row_bad;
     end
 
     // ---- sticky error flag
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n)         err <= 1'b0;
         else if (err_clear) err <= 1'b0;
         else if (|bad)      err <= 1'b1;

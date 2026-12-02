@@ -11,7 +11,7 @@ module tmr_copy #(
     input  logic [W-1:0] vote,
     output logic [W-1:0] r
 );
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         // can i replace r and load w/ params that we alr have?
         // -> yes, those were buffers
         // what is posedge and negedge?'
@@ -101,7 +101,7 @@ module keep_reg #(
     input  logic [W-1:0] d,
     output logic [W-1:0] q
 );
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) q <= '0;
         else        q <= d;
     end

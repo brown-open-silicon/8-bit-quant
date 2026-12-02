@@ -149,6 +149,7 @@ uint32_t npu_error_action(uint32_t st) {
     if (st & (NPU_W_ERR | NPU_BIAS_ERR | NPU_ACC_ERR | NPU_ARR_ERR))
                                                   a |= NPU_ACT_CLEAR | NPU_ACT_RERUN;
     if (st & (NPU_WMEM_ERR | NPU_BUS_ERR))        a |= NPU_ACT_CLEAR | NPU_ACT_RESEND | NPU_ACT_RERUN;
+    if (st & NPU_FW_LOST)                         a |= NPU_ACT_CLEAR | NPU_ACT_RESEND | NPU_ACT_RERUN;
     // ERR with no source bit (should not happen): treat as suspect results
     if ((st & NPU_ERR) && !(st & 0x1FF0u))        a |= NPU_ACT_CLEAR | NPU_ACT_RERUN;
     return a;
@@ -160,7 +161,11 @@ uint32_t npu_layer_run_safe(npu_layer_t *L, const int8_t *x, int n_vec,
     npu_clear_errors();                    // start clean: bits from earlier work are not ours
     for (int run = 0; run < max_tries; run++) {
         fw_rereads = 0;
+        wr(NPU_CTRL, 4);                   // arm: any reset during the run clears STATUS.armed
         st = npu_layer_run(L, x, n_vec, q_out, wide_out);
+        if (!(st & NPU_FW_TIMEOUT) && !(st & NPU_ARMED))
+            st |= NPU_FW_LOST;             // the NPU was reset under us
+        st &= ~(uint32_t)NPU_ARMED;
         uint32_t a = npu_error_action(st);
         if (log) { log->seen |= st; log->runs++; log->rereads += fw_rereads; }
         if (a & NPU_ACT_RESET)

@@ -17,7 +17,7 @@ module pe_ternary #(
     output logic signed [ACC_W-1:0] acc,
     output logic                    err     // saw an invalid weight since last clear
 );
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             acc <= '0;
             err <= 1'b0;

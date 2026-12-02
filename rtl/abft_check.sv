@@ -50,7 +50,7 @@ module abft_check #(
     logic                 wl_q;
     logic [$clog2(N)-1:0] wr_q;
     logic [2*N-1:0]       wd_q;
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin wl_q <= 1'b0; wr_q <= '0; wd_q <= '0; end
         else begin
             wl_q <= w_load;
@@ -68,7 +68,7 @@ module abft_check #(
                 default: ;
             endcase
     end
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) for (int k = 0; k < N; k++) wsum[k] <= '0;
         else if (wl_q) wsum[wr_q] <= wsum_d;
     end
@@ -77,7 +77,7 @@ module abft_check #(
     logic signed [7:0]        a1  [N];
     logic signed [SW-1:0]     ws1 [N];
     logic                     v1, v2;
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             v1 <= 1'b0;
             for (int k = 0; k < N; k++) begin a1[k] <= '0; ws1[k] <= '0; end
@@ -93,7 +93,7 @@ module abft_check #(
 
     // ---- t+2: products
     logic signed [PSUM_W-1:0] prod [N];
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             v2 <= 1'b0;
             for (int k = 0; k < N; k++) prod[k] <= '0;
@@ -112,7 +112,7 @@ module abft_check #(
         for (int k = 0; k < N; k++) psum_d = psum_d + prod[k];
     end
     logic [PSUM_W-1:0] exp_sr [LAT-1];          // exp_sr[0] at t+3 ... exp_sr[LAT-2] at t+LAT+1
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) for (int i = 0; i < LAT - 1; i++) exp_sr[i] <= '0;
         else begin
             exp_sr[0] <= v2 ? psum_d : '0;
@@ -132,7 +132,7 @@ module abft_check #(
                                  x_vec[ACC_W*n + PSUM_W - 1 +: ACC_W - PSUM_W + 1] != '1);
         end
     end
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) perr <= 1'b0;
         else        perr <= chk_valid && (csum_d != exp_sr[LAT-2] || ext_bad);
     end

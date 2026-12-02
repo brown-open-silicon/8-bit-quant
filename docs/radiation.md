@@ -8,7 +8,7 @@ Every protection feature (ECC, TMR, counters, fault-injection tests) should trac
 | Effect | What it is | What it does to us |
 |---|---|---|
 | **SEU** (single-event upset) | A particle hits a flip-flop or SRAM cell and flips one stored bit. | Wrong weight, wrong bias, wrong partial sum, or a stuck state machine. The main threat. |
-| **SET** (single-event transient) | A particle makes a short glitch on a logic wire. It only matters if a flip-flop captures the glitch on a clock edge. | Same as an SEU, but rarer: the glitch has to land in the capture window. At 40 MHz the chance is small. |
+| **SET** (single-event transient) | A particle makes a short glitch on a logic wire. On a data wire it only matters if a flip-flop captures it on a clock edge. On an **asynchronous** reset or set wire it acts at once, on every flop downstream. | On data wires, same as an SEU but rarer (it has to land in the capture window). On the reset tree it was the worst single effect in the design: see *Reset-tree transients* below. |
 | **SEFI** (single-event functional interrupt) | An upset in control logic puts the whole block in a bad mode. | The bus never acks, the tile loader runs forever, `busy` never drops. The CPU hangs. |
 | **TID** (total ionizing dose) | Damage that builds up over months. Transistors get slower and leak more. | Paths that barely met timing start failing. Same effect as the slow corner (issue #6). |
 | **SEL** (single-event latch-up) | A particle turns on a parasitic thyristor between power and ground. | Large current, possibly permanent damage. Only fix: cut power fast. |
@@ -31,7 +31,8 @@ which is how long a flip can do damage.
 | PE array data in flight (partial sums, activations, skew/deskew) | about 7,000 | 31 cycles | one output vector wrong | **high** (10 of 15 silent errors before) | checksum: sum of outputs vs. inputs × weight row sums (`abft_check`), compared on the accumulator input, `STATUS[11]` | **done** | about 830 FFs + 16 small multipliers |
 | Postproc pipeline, results (`q_res`, `wide_res`) | about 1,300 | a few cycles until the CPU reads | one output wrong once | low (all 3 of the last silent errors) | lane stages 0–2 in two copies (`pp_lane`, kept apart in synthesis), `y2` compared; parity per lane on the captured row `acc_q`; a parity bit per result word carried to the bus and checked as the CPU reads it. Sticky `STATUS[12]`. Firmware issues READ for the row again | **done** | postproc 0.078 → 0.114 mm^2 (+0.036, mostly the second multiplier) |
 | Bus capture regs (`adr_q`, `dat_q`), `A_VEC` | about 200 | one access | one access goes to the wrong place or carries a wrong value | medium | parity of {address, we} and of the write data taken at the pins, checked at execute, `STATUS[10]`. `A_VEC` words keep the pin parity, checked on PUSH, `STATUS[11]` | **done** | 6 FFs + XOR trees |
-| Clock / reset tree | — | — | glitch resets the NPU or double-clocks | medium | Caravel's problem; the CPU re-inits on reset | — | — |
+| Reset tree (voted `rst_n`, per-row copies, ~1,860 buffers) | — | always live | a glitch clears every flop downstream: one row, or the whole NPU | **high** (was 17% silent per glitch) | synchronous reset everywhere except the synchronizer itself, so a glitch only matters over a clock edge; `STATUS[13]` armed bit (CTRL[2] sets it, any reset clears it), firmware re-sends and re-runs when it reads 0 | **done** | about 0 (see below) |
+| Clock tree | — | — | a glitch double-clocks part of the NPU | medium | none yet: Caravel drives `wb_clk_i`; our tree is about 400 clock buffers | — | — |
 
 What we already have:
 - **Weight code `11` = error.** The chip treats it as 0 and sets `STATUS[4]`.
@@ -151,6 +152,47 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
   flop. The remaining rate is in the 0.003–0.007% range, against 3% at the start.
 - The last rows ran on Brown's Oscar cluster as Slurm arrays of 250-trial tasks, about 5 minutes each.
 - **Corrected:** a flagged run with the right answer. That's a TMR repair, or a flip in a word that was rewritten before it mattered.
+
+## Reset-tree transients
+
+The upset campaign above flips stored bits. It never touched the reset tree, and the table above called it
+"Caravel's problem". Since r14 it is ours: `rst_sync_tmr`'s voter drives `rst_n`, and since r19 each array row
+has its own copy. In r20 that tree is **1,860 cells** (733 `buf_6`, 522 `buf_4`, 322 `clkbuf_8`, 119 `inv_2`, 70 hold
+delay cells, 17 voters), 18,557 um^2, or **2.9% of the flop area**, driving the asynchronous clear of 17,004 of the
+26,237 flops (`rsttree.py` on the r20 netlist). A strike on any of those cells is a glitch on a reset wire, and with
+asynchronous reset every flop downstream clears at once, with no capture window.
+
+`tb/test_set.py` pulls one reset net low for a short time at a random moment of the layer-2 run: either `rst_n`
+(everything but the array rows) or one row's copy. Simulation clock 10 ns. Seeds 0–3; the last two rows rerun the
+same glitch times as the two above them. In r20, a glitch on `rst_n` itself gave a wrong answer with no flag 31% of
+the time (47 of 150).
+
+| Design | Glitch | Trials | masked | corrected | detected | **silent (SDC)** | timeout |
+|---|---|---|---|---|---|---|---|
+| r20: async reset | 1 ns | 420 | 32.4% | 12.6% | 35.0% | **16.0%** (67) | 4.0% |
+| sync reset (`always_ff @(posedge clk)`; only the synchronizer stays async) | 1 ns | 60 | 86.7% | 5.0% | 5.0% | **3.3%** | 0 |
+| sync + `armed` (STATUS[13]) | 1 ns | 600 | 92.8% | 1.7% | 4.8% | **0.33%** (2, both row copies) | 0.3% |
+| sync + `armed` | 3 ns | 300 | 82.0% | 5.0% | 11.7% | **0.67%** (2, both row copies) | 0.7% |
+| **sync + `armed` + per-row `alive`** | 1 ns | 600 | 88.7% | 5.8% | 5.2% | **0 of 600** | 0.3% |
+| **sync + `armed` + per-row `alive`** | 3 ns | 300 | 70.3% | 16.7% | 12.3% | **0 of 300** | 0.7% |
+
+- **Synchronous reset.** A reset glitch then only matters if it overlaps a rising clock edge, like a glitch on any
+  data wire: about width / period of the time (10% for 1 ns in simulation, 4% at the real 25 ns clock). It also
+  removes the recovery/removal checks that set back r18c. `rst_sync_copy` stays asynchronous, so `wb_rst_i`
+  still resets the chip without a clock.
+- **`armed`.** A glitch that does land on an edge resets the NPU, error flags included, so nothing in STATUS
+  says so. Firmware sets `armed` (CTRL[2]) before each layer run; any reset clears it. `npu_layer_run_safe` turns
+  `armed = 0` into `NPU_FW_LOST`: re-send the tiles (the reset cleared the SRAM parity bits) and re-run.
+  `test_firmware.firmware_recovery` glitches `rst_n` over an edge in the middle of the cloud-mask run and checks
+  the outputs stay bit-exact.
+- **Per-row `alive`.** A glitch on one row's reset copy clears that row's activations and weights but not
+  `armed`, and the array checksum misses it when the row's ternary weights sum to 0 (the checksum's known blind
+  spot). One flop per row on the row's own reset net, set by the same CTRL[2]; STATUS[13] is `armed` AND all rows.
+- **Cost of the flags:** `corrected` rises (6–17%) because a row reset that happened not to change any result
+  still clears `alive`, and firmware re-runs the layer. That's a wasted run, not a wrong answer.
+- **Not covered:** a glitch on a leaf buffer (up to 15 flops) clears a handful of flops without reaching `armed`
+  or `alive`: the same as a multi-bit upset in one place, which the parity / checksum / TMR checks above already
+  see most of the time. The test forces whole nets, the worst case.
 
 ## Build order
 

@@ -14,8 +14,10 @@
 //                            [11] array checksum or A_VEC parity mismatch (re-run the layer)
 //                            [12] postproc copies disagree, or a Q/WIDE word failed parity when read
 //                                 (issue READ for that row again)
+//                            [13] armed: set by CTRL[2], cleared by any reset. Read 0 after a layer
+//                                 means the NPU was reset mid-run (a reset-tree glitch): redo it
 //   0x008  CTRL      W       [0] clear err/ovf (a BIAS parity error stays until BIAS is rewritten)
-//                            [1] clear ERRCNT
+//                            [1] clear ERRCNT  [2] set STATUS.armed
 //   0x00C  W_DATA    RW      one weight row: 16 x 2-bit codes, lane n = bits [2n+1:2n]
 //   0x010  W_LOAD    W       write k -> load W_DATA into array row k
 //   0x014  A_VEC0-3  RW      16 int8 activations, 4 per word (0x014..0x020)
@@ -131,7 +133,7 @@ module wb_npu #(
     // Issue #6: !bias_pend so a second BIAS write can't be captured over the first.
     logic cap_en;
     assign cap_en = !act && !wbs_ack_o && !mem_pend && !bias_pend && !rd_pend;
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             act <= 1'b0; adr_par <= 1'b0; dat_par <= 1'b0;
             adr_q <= '0; dat_q <= '0; we_q <= 1'b0; sel_q <= '0;
@@ -236,7 +238,7 @@ module wb_npu #(
     function automatic logic [3:0] bpar(input logic [31:0] w);
         bpar = {^w[31:24], ^w[23:16], ^w[15:8], ^w[7:0]};
     endfunction
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             for (int r = 0; r < 256; r++) wpar[r] <= '0;
             wp_go <= 1'b0; wp_row <= '0; wp_mask <= '0; wp_bits <= '0;
@@ -314,7 +316,7 @@ module wb_npu #(
         .q ({w_load,   in_valid,   rd_en,   err_clear,   cnt_clear,   w_row,   in_addr,   rd_addr,   in_first}),
         .err (cmd_err));
 
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             w_data <= '0; a_vec <= '0; av_par <= '0; bias <= '0; bias_par <= '0;
             bias_en <= '0;
@@ -359,7 +361,7 @@ module wb_npu #(
     // reloads from the vote every clock, so a flip here lasts one cycle at most.
     logic [24:0] pp_use, pp_use_b;          // two copies: one per postproc datapath copy
     keep_reg #(.W(25)) u_pp_use_b (.clk, .rst_n, .d (pp_cfg[24:0]), .q (pp_use_b));   // tmr_reg.sv
-    always_ff @(posedge clk or negedge rst_n)
+    always_ff @(posedge clk)
         if (!rst_n) pp_use <= '0;
         else        pp_use <= pp_cfg[24:0];
 
@@ -383,7 +385,7 @@ module wb_npu #(
     logic bus_err;
     logic arr_perr, arr_err;
     logic cfg_err, bias_err, wmem_err, tag_err;    // sticky, cleared by CTRL[0]
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             cfg_err <= 1'b0; bias_err <= 1'b0; wmem_err <= 1'b0; tag_err <= 1'b0; acc_err <= 1'b0; bus_err <= 1'b0; arr_err <= 1'b0;
         end else begin
@@ -397,6 +399,18 @@ module wb_npu #(
         end
     end
 
+    // ---- armed: firmware sets it before a layer, any reset clears it. A glitch on the
+    // reset tree that lands on a clock edge clears the whole NPU, error flags included;
+    // this bit is how firmware finds out (docs/radiation.md, SET).
+    // The array rows have their own reset copies, so they keep their own flags
+    // (rows_alive); STATUS.armed is the AND.
+    logic armed, arm, rows_alive;
+    assign arm = wr && widx == 7'h02 && dat_q[2];
+    always_ff @(posedge clk) begin
+        if (!rst_n)   armed <= 1'b0;
+        else if (arm) armed <= 1'b1;
+    end
+
     // ---- the compute core (weight rows come from W_LOAD or from a W_TILE burst)
     logic w_err, err, ovf, pp_valid;
     logic pp_perr, res_bad, res_err;
@@ -408,6 +422,7 @@ module wb_npu #(
 
     core_ternary #(.N(N), .DEPTH(16), .B_W(B_W)) u_core (
         .clk, .rst_n,
+        .arm, .rows_alive,
         .w_load (w_load | ld_v),
         .w_row  (ld_v ? ld_kd : w_row),
         .w_data (ld_v ? mem_dout1[2*N-1:0] : w_data[2*N-1:0]),
@@ -427,7 +442,7 @@ module wb_npu #(
     logic [31:0] errcnt;
     logic [3:0]  ev, ev_q;
     assign ev = {tag_tmr_err | hs_err | rl_err | cmd_err | ld_err, wmem_bad | (|bias_bad) | ben_bad | acc_perr | arr_perr | av_bad | pp_perr | res_bad, cfg_tmr_err, w_err};
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             errcnt <= '0; ev_q <= '0;
         end else begin
@@ -442,7 +457,7 @@ module wb_npu #(
     // copy wide_vec and q_vec into q_res/wide_res when pp_valid. Copy them because the cpu is slow. It reads them over the bus later, one word at a time
     // (issue #6, r6: the old "clear on READ write, else load" if/else put the bus
     // address decode in front of the load enable of all 640 result flops.)
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             q_res <= '0; wide_res <= '0; q_rp <= '0; wide_rp <= '0;
         end else if (pp_valid) begin
@@ -480,7 +495,7 @@ module wb_npu #(
     // result parity travels with the word: rd_wp for rd_wide, rd_qp for a Q word in rd_misc
     // (rd_qchk), checked as the word goes out (cycle 3)
     logic        rd_wp, rd_qp, rd_qchk;
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             rd_misc <= '0; rd_wide <= '0; rd_bias <= '0; rd_grp <= '0;
             rd_wp <= 1'b0; rd_qp <= 1'b0; rd_qchk <= 1'b0;
@@ -492,7 +507,7 @@ module wb_npu #(
             case (widx[4:0])
                 5'h00: rd_misc <= ID;
                 // busy also covers a PUSH accepted this cycle that hasn't entered the pipe yet
-                5'h01: rd_misc <= {19'b0, res_err, arr_err, bus_err, acc_err, tag_err, wmem_err, bias_err, cfg_err, w_err, res_ready, ovf, err, busy | in_valid | loading};
+                5'h01: rd_misc <= {18'b0, armed & rows_alive, res_err, arr_err, bus_err, acc_err, tag_err, wmem_err, bias_err, cfg_err, w_err, res_ready, ovf, err, busy | in_valid | loading};
                 5'h03: rd_misc <= w_data;
                 5'h05: rd_misc <= a_vec[31:0];
                 5'h06: rd_misc <= a_vec[63:32];
@@ -516,12 +531,12 @@ module wb_npu #(
     // a result word that changed after postproc (wide_vec/q_vec, wide_res/q_res, rd_*)
     assign res_bad = rd_pend && ((rd_grp == 2'd1 && (^rd_wide) != rd_wp) ||
                                  (rd_grp == 2'd0 && rd_qchk && (^rd_misc) != rd_qp));
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) res_err <= 1'b0;
         else        res_err <= pp_perr | res_bad | (res_err & !err_clear);
     end
 
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) wbs_dat_o <= '0;
         else if (mem_pend) wbs_dat_o <= mem_dout0;
         else if (rd_pend) begin

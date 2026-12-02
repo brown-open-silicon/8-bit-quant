@@ -105,6 +105,12 @@ pin labels, zero-area, spike, cell names, LVS, OEB). KLayout FEOL/BEOL fail only
 64 max-cap violations in w7's STA are the SRAM's `dout0/dout1` pins (its liberty allows 0.028 pF); timing
 uses the real load and passes.
 
+**Reset-tree transients (r22).** The upset campaigns never touched the reset tree: in r20 it is 1,860 cells (2.9% of
+flop area) on the asynchronous clear of 17,004 flops, and a 1 ns glitch on it gave a silent wrong answer 16% of the
+time (`tb/test_set.py`, 420 trials). r22 makes every reset synchronous except the synchronizer, adds `STATUS[13]`
+armed (CTRL[2] sets it, any reset clears it, ANDed with one flag per array row) and has `npu_layer_run_safe`
+re-send and re-run when it reads 0: 0 silent in 900 glitches (`docs/radiation.md`, *Reset-tree transients*).
+
 r16 was the previous candidate. Its hold failures (worst −0.20 ns at max_tt) are on input ports, from the
 source-latency pessimism at the macro boundary; the wrapper-level STA is the hold sign-off. r15c's 2400 µm die
 was dropped because the wrapper could not route around it (GRT-0116 congestion in w3/w3b, even with the SRAM moved).

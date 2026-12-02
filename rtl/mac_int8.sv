@@ -14,7 +14,7 @@ module mac_int8 #(
     logic signed [15:0] prod;
     assign prod = a * w;
 
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n)      acc <= '0;
         else if (clear)  acc <= '0;
         else if (en)     acc <= acc + ACC_W'(prod);

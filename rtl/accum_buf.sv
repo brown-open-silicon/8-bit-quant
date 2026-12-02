@@ -67,7 +67,7 @@ module accum_buf #(
     assign fwd  = v1 && (a1 == in_addr) && !in_first;
     assign busy = v1;
     assign x_valid = v1;
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin v1 <= 1'b0; a1 <= '0; a1p <= 1'b0; chk1 <= 1'b0; end
         else begin        v1 <= in_valid; a1 <= in_addr; a1p <= ^in_addr; chk1 <= in_valid && !fwd; end
     end
@@ -97,7 +97,7 @@ module accum_buf #(
                 if (v1) begin mem[a1][n] <= sum; par[a1][n] <= ^sum; end
             end
 
-            always_ff @(posedge clk or negedge rst_n) begin
+            always_ff @(posedge clk) begin
                 if (!rst_n)     begin rd_vec[ACC_W*n +: ACC_W] <= '0; rd_par[n] <= 1'b0; end
                 else if (rd_en) begin rd_vec[ACC_W*n +: ACC_W] <= mem[rd_addr][n]; rd_par[n] <= par[rd_addr][n]; end
             end
@@ -107,7 +107,7 @@ module accum_buf #(
 
     assign perr = |lane_perr1 | |lane_perr_rd | a1_bad;
 
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             rd_valid <= 1'b0;
             ovf      <= 1'b0;

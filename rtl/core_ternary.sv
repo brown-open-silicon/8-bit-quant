@@ -66,7 +66,9 @@ module core_ternary #(
     output logic                  ovf,        // accumulator overflow
     output logic                  tag_err,    // pulse: TMR repaired a flipped row tag
     output logic                  acc_perr,   // pulse: accumulator word failed parity
-    output logic                  arr_perr    // pulse: array checksum mismatch (abft_check)
+    output logic                  arr_perr,   // pulse: array checksum mismatch (abft_check)
+    input  logic                  arm,        // set the array's per-row alive flops
+    output logic                  rows_alive  // no array row was reset since arm
 );
     logic                  arr_valid;
     logic [PSUM_W*N-1:0]   arr_c;
@@ -80,7 +82,8 @@ module core_ternary #(
         .c_vec     (arr_c),
         .err_clear,
         .err,
-        .a_perr (arr_aperr)
+        .a_perr (arr_aperr),
+        .arm, .rows_alive
     );
 
     // tag delay line: {valid, first, addr} travels with the data.

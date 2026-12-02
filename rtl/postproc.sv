@@ -77,7 +77,7 @@ module postproc #(
     pp_ctrl #(.G(G), .GW(GW)) u_ctl_a (.clk, .rst_n, .in_valid, .ctl (ctl_a));
     pp_ctrl #(.G(G), .GW(GW)) u_ctl_b (.clk, .rst_n, .in_valid, .ctl (ctl_b));
     assign {out_valid, v2, v1, v0, run, g2, g1, g0, g} = ctl_a;
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             acc_q <= '0; acc_qp <= '0;
         end else if (in_valid) begin
@@ -94,7 +94,7 @@ module postproc #(
     assign rnd_b = (sh_b == 0) ? '0 : (S_W'(1) <<< (sh_b - 1));
 
     logic [P-1:0] lane_bad;
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) perr <= 1'b0;
         else        perr <= (|lane_bad) || (ctl_a != ctl_b) || (v2 && relu != relu_b);
     end
@@ -106,7 +106,7 @@ module postproc #(
             logic signed [ACC_W-1:0] acc;
             logic signed [S_W-1:0]   y2, y2_b;
             logic                    ap0;            // stored parity of the lane copy a selected
-            always_ff @(posedge clk or negedge rst_n) begin
+            always_ff @(posedge clk) begin
                 if (!rst_n) ap0 <= 1'b0;
                 else        ap0 <= acc_qp[g * P + p];
             end
@@ -136,7 +136,7 @@ module postproc #(
                 else if (y2 < -S_W'(127))             q_sat = -8'sd127;
                 else                                 q_sat = y2[7:0];
             end
-            always_ff @(posedge clk or negedge rst_n) begin
+            always_ff @(posedge clk) begin
                 if (!rst_n) begin
                     for (int i = 0; i < G; i++) begin
                         wide_vec[32 * (i * P + p) +: 32] <= '0;
@@ -177,18 +177,18 @@ module pp_lane #(
 );
     // stage 0: selected lane (registered)
     logic signed [B_W-1:0] b;
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin acc <= '0; b <= '0; end
         else begin acc <= acc_in; b <= b_in; end
     end
     // stage 1: multiply + bias
     logic signed [S_W-1:0] s1;
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) s1 <= '0;
         else        s1 <= S_W'(acc) * S_W'(m) + S_W'(b);
     end
     // stage 2: round, shift
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) y2 <= '0;
         else        y2 <= (s1 + rnd) >>> sh;
     end
@@ -208,7 +208,7 @@ module pp_ctrl #(
 );
     logic [GW-1:0] g, g0, g1, g2;
     logic          run, v0, v1, v2, out_valid;
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             g <= '0; g0 <= '0; g1 <= '0; g2 <= '0;
             run <= 1'b0; v0 <= 1'b0; v1 <= 1'b0; v2 <= 1'b0; out_valid <= 1'b0;

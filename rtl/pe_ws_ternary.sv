@@ -25,7 +25,7 @@ module pe_ws_ternary #(
     assign a_ext = PSUM_W'(a_in);
     assign w_bad = (w == 2'b11);
 
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             w        <= 2'b00;
             a_out    <= '0;

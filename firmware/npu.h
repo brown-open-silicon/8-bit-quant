@@ -29,10 +29,12 @@ enum { NPU_BUSY = 1, NPU_ERR = 2, NPU_OVF = 4, NPU_READY = 8,
        NPU_ACC_ERR = 512,   // accumulator parity error: re-run the layer
        NPU_BUS_ERR = 1024,   // captured bus address failed parity: redo the last writes
        NPU_ARR_ERR = 2048,   // array checksum mismatch: re-run the layer
-       NPU_RES_ERR = 4096 }; // postproc copies disagree or a result word failed parity: READ the row again
+       NPU_RES_ERR = 4096,   // postproc copies disagree or a result word failed parity: READ the row again
+       NPU_ARMED = 8192 };   // set by CTRL[2], cleared by any reset: 0 after a run = state was lost
 // Not a hardware bit: npu_dense() ORs this in if the NPU stopped answering
 // (busy or not-ready for NPU_POLL_MAX polls). Reset the NPU and retry.
 #define NPU_FW_TIMEOUT 0x80000000u
+#define NPU_FW_LOST    0x40000000u          // firmware flag: ARMED was 0 after a run (NPU reset mid-run)
 #define NPU_POLL_MAX   100000
 enum { NPU_N = 16, NPU_WMEM_TILES = 16, NPU_ID_VALUE = 0x4E505531 };
 
@@ -105,6 +107,8 @@ uint32_t npu_layer_run(const npu_layer_t *L, const int8_t *x, int n_vec,
 //   WMEM_ERR [7]                  a stored weight flipped        -> RESEND tiles + RERUN
 //   BUS_ERR [10]                  a write went wrong / elsewhere  -> RESEND + RERUN (it may have hit WMEM)
 //   NPU_FW_TIMEOUT                NPU stopped answering           -> RESET (caller's job)
+//   NPU_FW_LOST                   NPU was reset mid-run (glitch on its reset tree): every
+//                                 register and the SRAM parity bits are gone -> RESEND + RERUN
 //   OVF [2]                       accumulator saturated: data, not an upset. No action;
 //                                 a re-run gives the same answer. Reported to the caller.
 // Every action except NONE means "write CTRL[0] first".
