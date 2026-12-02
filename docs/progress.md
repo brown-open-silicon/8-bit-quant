@@ -82,8 +82,9 @@ on met4 only, and the SRAM outside the macro.
 | r18c | as r18, max wire 250 µm | +7.25 | +0.19 | −0.32 | +0.59 | −0.20 | 21 |
 | **r19** | r18c + per-row TMR reset release in the array | +6.96 | **+0.92** | **+0.40** | **+1.32** | −0.23 | **30** |
 | r19b | r18 + per-row reset release | +8.13 | +0.88 | +0.37 | +1.26 | −0.55 | 109 |
+| **r20** | r19 + Wishbone capture flops loaded from internal state | +7.28 | **+1.84** | **+1.27** | **+2.36** | −0.27 | **18** |
 
-r19 is the candidate final block. Slew violations fell from ~9,200 to 30 once repair aimed at a 0.6 ns target
+r20 is the candidate final block (r19 plus the Wishbone fix below). Slew violations fell from ~9,200 to 30 once repair aimed at a 0.6 ns target
 (60% margin) and wires over 250 µm were buffered: the post-GRT estimates were about 3× optimistic against
 extracted RC, so repairing to the 1.5 ns limit left most nets over it. Capping wire length turned `rst_n`
 (every array flop, one net across the die) into ~36 buffers in series, and recovery failed by 0.32 ns at
@@ -95,6 +96,10 @@ at the ss corners (81 paths, all Wishbone input pins → request-capture flops).
 decode → stb/cyc) was the load enable of ~70 capture flops, and the block's hold fix put ~15 delay cells
 (~1.3 ns each at ss) on that chain. r20 loads the capture flops every idle cycle from internal state only;
 the request sets just `act`. Same Wishbone timing; regression passes.
+
+**w7** (r20 in the wrapper) is clean: setup +1.27 ns and hold +0.26 ns at every corner, route DRC 0,
+antenna 0, LVS 0, KLayout DRC 0. The block's input-port hold failures are gone at the wrapper level, as
+expected. cf-precheck is rerunning on it.
 
 r16 was the previous candidate. Its hold failures (worst −0.20 ns at max_tt) are on input ports, from the
 source-latency pessimism at the macro boundary; the wrapper-level STA is the hold sign-off. r15c's 2400 µm die
