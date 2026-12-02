@@ -83,6 +83,8 @@ on met4 only, and the SRAM outside the macro.
 | **r19** | r18c + per-row TMR reset release in the array | +6.96 | **+0.92** | **+0.40** | **+1.32** | −0.23 | **30** |
 | r19b | r18 + per-row reset release | +8.13 | +0.88 | +0.37 | +1.26 | −0.55 | 109 |
 | **r20** | r19 + Wishbone capture flops loaded from internal state | +7.28 | **+1.84** | **+1.27** | **+2.36** | −0.27 | **18** |
+| r23 | r20 + synchronous reset, `armed`, per-row `alive`, `WRCNT` | +6.24 | +0.81 | +0.14 | +1.38 | −0.27 | 9 |
+| r24 | r23 + a registered TMR reset copy per block (`rst_domain`) | running | | | | | |
 
 r20 is the candidate final block (r19 plus the Wishbone fix below). Slew violations fell from ~9,200 to 30 once repair aimed at a 0.6 ns target
 (60% margin) and wires over 250 µm were buffered: the post-GRT estimates were about 3× optimistic against
@@ -113,6 +115,13 @@ re-send and re-run when it reads 0: 0 silent in 900 glitches (`docs/radiation.md
 The clock tree (3,102 cells, 7.1% of flop area) was the next hole: an extra edge on the trunk duplicated a PUSH
 1.5% of the time, silently. `WRCNT` (0x038) counts executed writes and firmware compares: 0 silent in 400
 (*Clock-tree transients*). Upset campaign on the r22 RTL: 0 silent in 30,000.
+
+**r23** (the reset- and clock-tree fixes below) meets setup at every corner, but only by +0.14 ns at max_ss.
+Cell area 2.537 mm² (+4.9% on r20: synchronous reset puts a gate in front of ~17k flops), route DRC 0, antenna 0,
+slew 9, cap 5. 993 of the 1,000 worst setup paths start at the reset synchronizer: `rst_n` is now on every
+flop's data path, through about 24 ns of buffers. r24 gives each large block its own registered, triple-voted
+copy (`rst_domain`), with an `alive` flag per copy in `STATUS[13]` so a glitch on one domain's tree is still
+seen. w8 (r23 in the wrapper) is running as a fallback.
 
 r16 was the previous candidate. Its hold failures (worst −0.20 ns at max_tt) are on input ports, from the
 source-latency pessimism at the macro boundary; the wrapper-level STA is the hold sign-off. r15c's 2400 µm die
