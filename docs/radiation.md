@@ -31,7 +31,7 @@ which is how long a flip can do damage.
 | PE array data in flight (partial sums, activations, skew/deskew) | about 7,000 | 31 cycles | one output vector wrong | **high** (10 of 15 silent errors before) | checksum: sum of outputs vs. inputs × weight row sums (`abft_check`), compared on the accumulator input, `STATUS[11]` | **done** | about 830 FFs + 16 small multipliers |
 | Postproc pipeline, results (`q_res`, `wide_res`) | about 1,300 | a few cycles until the CPU reads | one output wrong once | low (all 3 of the last silent errors) | lane stages 0–2 in two copies (`pp_lane`, kept apart in synthesis), `y2` compared; parity per lane on the captured row `acc_q`; a parity bit per result word carried to the bus and checked as the CPU reads it. Sticky `STATUS[12]`. Firmware issues READ for the row again | **done** | postproc 0.078 → 0.114 mm^2 (+0.036, mostly the second multiplier) |
 | Bus capture regs (`adr_q`, `dat_q`), `A_VEC` | about 200 | one access | one access goes to the wrong place or carries a wrong value | medium | parity of {address, we} and of the write data taken at the pins, checked at execute, `STATUS[10]`. `A_VEC` words keep the pin parity, checked on PUSH, `STATUS[11]` | **done** | 6 FFs + XOR trees |
-| Reset tree (voted `rst_n`, per-row copies, ~1,860 buffers) | — | always live | a glitch clears every flop downstream: one row, or the whole NPU | **high** (was 17% silent per glitch) | synchronous reset everywhere except the synchronizer itself, so a glitch only matters over a clock edge; `STATUS[13]` armed bit (CTRL[2] sets it, any reset clears it), firmware re-sends and re-runs when it reads 0 | **done** | about 0 (see below) |
+| Reset tree (voted `rst_n`, 16 row copies, 7 block copies, ~1,860 buffers) | — | always live | a glitch clears every flop downstream: one row, one block, or the whole NPU | **high** (was 17% silent per glitch) | synchronous reset everywhere except the synchronizer itself, so a glitch only matters over a clock edge; `STATUS[13]` armed bit (CTRL[2] sets it, any reset clears it) ANDed with an `alive` flag on every reset copy; firmware re-sends and re-runs when it reads 0 | **done** | +0.12 mm² (4.9%: a gate before each synchronous-reset flop) |
 | Clock tree (3,102 buffers, 2,751 leaves of ~10 flops) | — | always live | an extra edge on part or all of the NPU | **high** for the trunk (was 1.5% silent per glitch) | `WRCNT` executed-write counter, firmware compares: 0 silent in 400 trunk glitches. Leaf hits not measured | **partly done** | 16 FFs |
 
 What we already have:
@@ -81,6 +81,7 @@ uniform over every state bit in `wb_npu`. 1,000 trials per row, seed 1.
 | + tile loader on TMR, second `pp_use` for postproc copy b (30,000 trials, seeds 100–219) | 34,613 | 86.2% | 9.1% | 4.8% | **0 of 30,000** | 0 (and 0 desync, 0 timeout) |
 | same design, 100,000 trials (seeds 1000–1399) | 34,613 | 86.2% | 8.9% | 4.8% | **0.001%** (1) | 0 (and 0 desync, 0 timeout) |
 | + synchronous reset, `armed`, per-row `alive` (r22 RTL; 30,000 trials, seeds 100–219) | 34,613 | 86.2% | 9.1% | 4.8% | **0 of 30,000** | 0 (and 0 desync, 0 timeout) |
+| + WRCNT, 7 block reset domains (r24 RTL; 30,000 trials, seeds 100–219) | — | 86.2% | 9.1% | 4.8% | **0 of 30,000** | 0 (and 0 desync, 0 timeout) |
 
 - **First row:** 23 of the 30 silent errors were accumulator words.
 - **Second row:** accumulator parity turned them into detections (18 detected, 14 corrected, 0 silent).
@@ -176,6 +177,8 @@ the time (47 of 150).
 | sync + `armed` | 3 ns | 300 | 82.0% | 5.0% | 11.7% | **0.67%** (2, both row copies) | 0.7% |
 | **sync + `armed` + per-row `alive`** | 1 ns | 600 | 88.7% | 5.8% | 5.2% | **0 of 600** | 0.3% |
 | **sync + `armed` + per-row `alive`** | 3 ns | 300 | 70.3% | 16.7% | 12.3% | **0 of 300** | 0.7% |
+| **+ 7 block reset domains (r24 RTL)** | 1 ns | 1,200 | 90.4% | 6.4% | 2.9% | **0 of 1,200** | 0.25% |
+| **+ 7 block reset domains (r24 RTL)** | 3 ns | 600 | 72.0% | 17.7% | 10.3% | **0 of 600** | 0 |
 
 - **Synchronous reset.** A reset glitch then only matters if it overlaps a rising clock edge, like a glitch on any
   data wire: about width / period of the time (10% for 1 ns in simulation, 4% at the real 25 ns clock). It also
@@ -189,6 +192,11 @@ the time (47 of 150).
 - **Per-row `alive`.** A glitch on one row's reset copy clears that row's activations and weights but not
   `armed`, and the array checksum misses it when the row's ternary weights sum to 0 (the checksum's known blind
   spot). One flop per row on the row's own reset net, set by the same CTRL[2]; STATUS[13] is `armed` AND all rows.
+- **Block reset domains (r24).** Synchronous reset puts `rst_n` on every flop's data path, and one net to ~17k
+  flops cost r23 its setup margin (+0.14 ns). `rst_domain` gives the tag line, accumulator, checksum, postproc and
+  `wb_npu`'s WMEM-parity, data and result banks a registered triple-voted copy each, with an `alive` flag on the
+  copy's own net, ANDed into `STATUS[13]`. The campaign glitches those 7 nets too: 557 of the 1,800 trials hit one,
+  none silent. r24's setup slack is +2.19 ns.
 - **Cost of the flags:** `corrected` rises (6–17%) because a row reset that happened not to change any result
   still clears `alive`, and firmware re-runs the layer. That's a wasted run, not a wrong answer.
 - **Not covered:** a glitch on a leaf buffer (up to 15 flops) clears a handful of flops without reaching `armed`
