@@ -1,6 +1,6 @@
 # Reference branch: progress log
 
-This branch (`brubru6707/timing-r6`) moves the whole chip toward tape-out in one place, so it can serve as a
+This branch (`brubru6707/npu-reference`, formerly `brubru6707/timing-r6`) moves the whole chip toward tape-out in one place, so it can serve as a
 **reference** while the team builds the same pieces on their own branches. It is not meant to be merged as one
 big PR. Take ideas, diffs or tests from it piece by piece.
 
