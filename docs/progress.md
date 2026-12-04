@@ -134,7 +134,8 @@ hold +0.35 ns (min_ff), route DRC 0, antenna 0, LVS 0, KLayout DRC 0. The macro'
 does not show at wrapper level, but stays on the list. w9 is the tapeout candidate. cf-precheck 1.3.7 on w9:
 11/13 pass, the same result as w7. KLayout FEOL/BEOL fail with the same 3 `MR_licon.SP.6` and 264 `MR_mcon.CON.10`,
 every one inside the OpenRAM bitcell and replica-column cells; nothing in the NPU logic. Magic DRC shows SKIP (not
-run by this precheck invocation); w9 has its own Magic DRC from the flow.
+run by this precheck invocation). The flow's own Magic DRC count is 2,832,828 in w7, w8 and w9 alike: the SRAM
+macro's, unchanged by the NPU layout.
 
 r16 was the previous candidate. Its hold failures (worst −0.20 ns at max_tt) are on input ports, from the
 source-latency pessimism at the macro boundary; the wrapper-level STA is the hold sign-off. r15c's 2400 µm die
