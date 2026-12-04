@@ -131,7 +131,10 @@ met1 (`g_apar[8].ph[6]`, a hold buffer input), left for an ECO diode.
 **w8** (r23 in the wrapper): setup +0.14, hold +0.32, route DRC 0, antenna 0, LVS 0, KLayout DRC 0; Magic DRC
 only inside the SRAM, as in every wrapper run. **w9** (r24 in the wrapper) is clean: setup +0.95 ns (max_ss),
 hold +0.35 ns (min_ff), route DRC 0, antenna 0, LVS 0, KLayout DRC 0. The macro's one met1 antenna violation
-does not show at wrapper level, but stays on the list. w9 is the tapeout candidate; cf-precheck is running.
+does not show at wrapper level, but stays on the list. w9 is the tapeout candidate. cf-precheck 1.3.7 on w9:
+11/13 pass, the same result as w7. KLayout FEOL/BEOL fail with the same 3 `MR_licon.SP.6` and 264 `MR_mcon.CON.10`,
+every one inside the OpenRAM bitcell and replica-column cells; nothing in the NPU logic. Magic DRC is skipped by
+default in this precheck version.
 
 r16 was the previous candidate. Its hold failures (worst −0.20 ns at max_tt) are on input ports, from the
 source-latency pessimism at the macro boundary; the wrapper-level STA is the hold sign-off. r15c's 2400 µm die
