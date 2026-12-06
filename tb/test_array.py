@@ -139,3 +139,47 @@ async def bitflip_flag(dut):
     dut.err_clear.value = 0
     await FallingEdge(dut.clk)
     assert dut.err.value == 0, "err did not clear"
+
+@cocotb.test()
+async def all_neg_one_weights(dut):
+    """All weights set to -1 (0b10) with boundary signed 8-bit inpits."""
+    await reset(dut)
+    w = [[0b10] * N for _ in range(N)]
+    a = [[-128] * N, [127] * N, [0] * N, [-128 if c % 2 == 0 else 127 for c in range(N)],]
+    await load_weights(dut, w)
+    out, lat = await stream(dut, a)
+    assert lat == LAT, f"latency {lat}, expected {LAT}"
+    assert out == ref_tile(a, w), "all -1 weights mismatch"
+    assert dut.err.value == 0
+    # To check that all -1 weights handles min/max inputs (-128, 127, 0) without math bugs or false errors.
+
+@cocotb.test()
+async def checkerboard_weights(dut):
+    """Alternating +1 (0b01) and -1 (0b10) weights with boundary inputs."""
+    await reset(dut)
+    w = [
+        [0b01 if (r + c) % 2 == 0 else 0b10 for c in range(N)]
+        for r in range(N)
+    ]
+    a = [[-128] * N, [127] * N, [0] * N,[-128 if c % 2 == 0 else 127 for c in range(N)],]
+    await load_weights(dut, w)
+    out, lat = await stream(dut, a)
+    assert lat == LAT, f"latency {lat}, expected {LAT}"
+    assert out == ref_tile(a, w), "checkerboard weights mismatch"
+    assert dut.err.value == 0
+    # To check that alternating +1 and -1 weights don't mess up the neighboring cells.
+
+
+@cocotb.test()
+async def single_row_boundary(dut):
+    """Single input row with extreme signed 8-bit values."""
+    await reset(dut)
+    w = [[0b01 if c % 2 == 0 else 0b10 for c in range(N)] for _ in range(N)]
+    a = [[-128 if c % 2 == 0 else 127 for c in range(N)]]
+    await load_weights(dut, w)
+    out, lat = await stream(dut, a)
+    assert lat == LAT, f"latency {lat}, expected {LAT}"
+    assert out == ref_tile(a, w), "single row boundary mismatch"
+    assert dut.err.value == 0
+    # To check that sending only 1 row of min/max inputs still gives the right answer on time.
+    
